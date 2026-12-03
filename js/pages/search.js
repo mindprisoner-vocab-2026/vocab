@@ -1,6 +1,6 @@
 import { icon } from '../../components/icons.js';
 import { h, spinner, notice, clear } from '../dom.js';
-import { lookupWord } from '../../services/dictionaryService.js';
+import { lookupWord, entryFromTranslation } from '../../services/dictionaryService.js';
 import { OfflineError, NotFoundError } from '../../services/network.js';
 import { renderWordCard } from '../../components/wordCard.js';
 import { searchForm } from './home.js';
@@ -38,7 +38,17 @@ export async function render(host, { arg }) {
         for (const c of lemmaCandidates(word)) { try { looked = await lookupWord(c); normalised = word; word = c; break; } catch { /* not a word: try the next candidate */ } }
       }
       if (normalised) banner = h('div', { class: 'ar-banner', role: 'status' }, h('div', {}, 'Showing results for: ', h('strong', {}, word)), h('div', { class: 'row gap wrap' }, h('span', { class: 'muted small' }, 'Search for exactly '), h('button', { class: 'badge link', type: 'button', onclick: () => searchOne(normalised, i, normalised) }, normalised)));
-      const { entry, enrich } = looked || await lookupWord(word);
+      let res = looked; let arabicSrc = null;
+      if (!res) {
+        try { res = await lookupWord(word); }
+        catch (err) {
+          if (!(err instanceof NotFoundError) || !isArabic(t)) throw err;
+          const alts = (banner && !pick) ? (await translateToEnglish(t)).words.filter((w) => w !== word).slice(0, 3) : [];
+          for (const w of alts) { try { res = await lookupWord(w); word = w; break; } catch { /* next */ } }
+          if (!res) { res = await entryFromTranslation(word, t); arabicSrc = true; }
+        }
+      }
+      const { entry, enrich } = res;
       clearTimeout(t1); clearTimeout(t2);
       if (!found.includes(entry.term)) found.push(entry.term);
       const card = renderWordCard(entry, { enrich });
@@ -49,6 +59,8 @@ export async function render(host, { arg }) {
       slot.append(h('h3', {}, isArabic(t) ? h('span', { class: 'ar', dir: 'rtl', lang: 'ar' }, t) : t), notice(e.message || 'Something went wrong while searching.', kind));
       if (e instanceof NotFoundError) slot.append(h('p', { class: 'muted small' }, 'Check the spelling, or try the base form of the word.'));
       else slot.append(h('button', { class: 'btn primary', onclick: () => searchOne(t, i) }, [icon('retry'), 'Try again']));
+      if (isArabic(t)) { const en = h('input', { class: 'input', type: 'text', placeholder: 'Type the English word', 'aria-label': 'English word', lang: 'en', dir: 'ltr', onkeydown: (ev) => { if (ev.key === 'Enter') go(); } }); const go = () => { const v = en.value.trim(); if (v) searchOne(v, i); };
+        slot.append(h('div', { class: 'row gap', style: 'margin-top:.6rem' }, en, h('button', { class: 'btn', type: 'button', onclick: go }, [icon('search'), 'Search']))); }
     }
   }
   await Promise.all(terms.map((t, i) => searchOne(t, i)));
