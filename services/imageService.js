@@ -101,8 +101,7 @@ export async function wikipediaPhoto(term) { return null; }
 
 /* ---- local image store (offline) ---- */
 export async function saveImageLocally(term, remoteUrl, meta = {}) {
-  const res = await fetch(remoteUrl); if (!res.ok) throw new Error('image download failed');
-  const blob = await res.blob();
+  const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 20000); let blob; try { const res = await fetch(remoteUrl, { signal: ac.signal }); if (!res.ok) throw new Error('image download failed'); blob = await res.blob(); } finally { clearTimeout(tm); }
   await dbPut('images', { key: term + '|' + remoteUrl, term, url: remoteUrl, blob, savedAt: Date.now(), ...meta });
   return blob;
 }
