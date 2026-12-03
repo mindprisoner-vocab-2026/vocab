@@ -246,3 +246,5 @@ main:focus,main:focus-visible{outline:none}
 .quick-start ol{margin:.4rem 0 .6rem 1.1rem;padding:0;display:grid;gap:.3rem}
 .sent-bar .check-inline{display:none}.sent-bar{bottom:68px;padding:6px 8px}.sent-bar .row{flex:1 1 100%}
 .sent-bar{grid-template-columns:minmax(0,1fr)}.sent-actions .btn{min-width:0;padding:6px 4px;white-space:normal;font-size:.85rem}.sent-bar .row.between{display:flex;justify-content:space-between;align-items:center}
+
+.pic-menu{margin:.2rem 0 .6rem}.pic-menu .menu{left:0;right:auto}.link-btn{display:inline-flex;align-items:center;gap:.35rem;color:var(--primary);font-size:.9rem;cursor:pointer;padding:.2rem 0}.link-btn svg{width:16px;height:16px}
