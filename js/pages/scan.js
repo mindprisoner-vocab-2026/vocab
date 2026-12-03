@@ -17,7 +17,10 @@ export async function render(host) {
   const gallery = h('input', { type: 'file', accept: 'image/*', class: 'visually-hidden', id: 'file-input' });
   const paste = h('textarea', { class: 'input', rows: 4, placeholder: 'Or paste / type text here…', 'aria-label': 'Paste text to pick words from' });
   const preview = h('img', { class: 'scan-preview', alt: 'Selected page', hidden: true });
-  const update = () => { counter.textContent = selected.size; addBtn.disabled = !selected.size; };
+  const chips = h('div', { class: 'sel-chips', 'aria-label': 'Selected words' });
+  const drawChips = () => { clear(chips); const acc = accentNow; for (const w of selected) chips.append(h('span', { class: 'sel-chip' }, h('span', {}, w), h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Listen to ' + w, onclick: () => { if (!speak(w, acc, {})) toast('Pronunciation is not available on this device.', 'info'); } }, icon('volume')), h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Remove ' + w, onclick: () => { const t = textHost.querySelector(`.tok[data-w="${CSS.escape(w)}"]`); if (t) toggle(t, false); else { selected.delete(w); update(); } } }, icon('x')))); };
+  let accentNow = 'us'; getSettings().then((st) => { accentNow = st.accent || 'us'; });
+  const update = () => { counter.textContent = selected.size; addBtn.disabled = !selected.size; drawChips(); };
   const addBtn = h('button', { class: 'btn primary', disabled: true, onclick: async () => {
     const terms = [...selected]; openAddToList(terms, { onDone: () => { if (isOnline()) { toast('Downloading word details in the background…'); terms.reduce((p, t) => p.then(() => lookupWord(t).catch(() => {})), Promise.resolve()); } else toast('You are offline: details will download when you reconnect.', 'info'); } });
   } }, 'Add Selected Words');
@@ -45,7 +48,7 @@ export async function render(host) {
             if (m?.short_ar) info.append(h('div', { class: 'short-ar', dir: 'rtl', lang: 'ar' }, m.short_ar));
             info.append(h('a', { href: '#/word/' + encodeURIComponent(w) }, 'Open full word card')); } catch { info.textContent = 'Could not find this word.'; }
         } }, 'Look up'),
-        h('button', { class: 'btn', onclick: () => openAddToList([w], { onDone: () => { if (isOnline()) lookupWord(w).catch(() => {}); } }) }, 'Add to list'),
+        h('button', { class: 'btn', onclick: () => { const ts = selected.size ? [...selected] : [w]; openAddToList(ts, { onDone: () => { if (isOnline()) ts.reduce((pr, t) => pr.then(() => lookupWord(t).catch(() => {})), Promise.resolve()); } }); } }, selected.size > 1 ? `Add ${selected.size} selected to list` : 'Add to list'),
         h('button', { class: 'btn' + (on ? ' primary' : ''), onclick: () => { toggle(tok); closeSheet(); } }, on ? 'Deselect' : 'Select')), info);
   }
   function showText(text) {
@@ -71,7 +74,7 @@ export async function render(host) {
     h('button', { class: 'btn', onclick: () => { selectAll(); update(); } }, 'Select all'),
     h('button', { class: 'btn', onclick: () => { selected.clear(); textHost.querySelectorAll('.tok').forEach((t) => { t.classList.remove('sel'); t.setAttribute('aria-pressed', 'false'); }); update(); } }, 'Clear'),
     h('label', { class: 'check-inline' }, h('input', { type: 'checkbox', onchange: (e) => { hideShort = e.target.checked; textHost.classList.toggle('hide-short', hideShort); } }), 'Hide short / common words'),
-    h('span', { class: 'muted' }, 'Selected: ', counter), addBtn);
+    h('span', { class: 'muted' }, 'Selected: ', counter), h('button', { class: 'btn', onclick: async () => { for (const w of [...selected]) { speak(w, accentNow, {}); await new Promise((r) => setTimeout(r, 1800)); } } }, [icon('volume'), 'Listen to selected']), addBtn);
 
   async function handleFile(file) {
     if (!file) return; preview.src = URL.createObjectURL(file); preview.hidden = false; clear(status);
@@ -82,6 +85,6 @@ export async function render(host) {
   camera.addEventListener('change', () => handleFile(camera.files[0])); gallery.addEventListener('change', () => handleFile(gallery.files[0]));
   host.append(h('h1', {}, [icon('camera'), 'Scan Words']), h('p', { class: 'muted' }, 'Take a photo of a page or choose an image. Then tap the words you want to learn.'),
     h('div', { class: 'row gap wrap' }, h('label', { class: 'btn primary', for: 'cam-input', tabindex: 0, role: 'button' }, [icon('camera'), 'Open Camera']), h('label', { class: 'btn', for: 'file-input', tabindex: 0, role: 'button' }, [icon('image'), 'Choose Image']), camera, gallery),
-    !isOnline() ? notice('Text recognition needs to download its engine once. Connect to the internet first, or paste text below.', 'warn') : null, status, preview, tools, textHost, sheet,
+    !isOnline() ? notice('Text recognition needs to download its engine once. Connect to the internet first, or paste text below.', 'warn') : null, status, preview, tools, chips, textHost, sheet,
     h('details', { class: 'card' }, h('summary', {}, [icon('keyboard'), 'Paste or type text instead']), paste, h('button', { class: 'btn', onclick: () => showText(paste.value) }, 'Use this text')));
 }
