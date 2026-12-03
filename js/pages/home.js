@@ -2,6 +2,9 @@ import { icon } from '../../components/icons.js';
 import { h } from '../dom.js';
 import { kvGet, getStats } from '../store.js';
 import { parseTerms } from '../utils.js';
+import { wordOfTheDay } from '../../services/features.js';
+import { getWord } from '../store.js';
+import { speak } from '../../services/speechService.js';
 
 // Optional voice input (Web Speech API). English / Arabic toggle; always stops itself; clear message when the browser has no support.
 function voiceButton(input, submit) {
@@ -34,10 +37,18 @@ const SUGGESTIONS = ['look after', 'take care of', 'make a decision', 'break the
 export async function render(host) {
   const recent = (await kvGet('recent')) || []; const stats = await getStats();
   const nav = (href, label) => h('a', { class: 'btn big nav-btn', href }, label);
+  const wotdHost = h('section', { class: 'card wotd', hidden: true });
+  wordOfTheDay().then(async (t) => {
+    if (!t) return; const w = await getWord(t); const m = w?.meanings?.[0]; wotdHost.hidden = false;
+    wotdHost.append(h('div', { class: 'lbl' }, [icon('bell'), 'Word of the day']), h('div', { class: 'row between wrap' },
+      h('a', { class: 'word-link wotd-term', href: '#/word/' + encodeURIComponent(t) }, t), h('button', { class: 'icon-btn', 'aria-label': 'Listen to ' + t, onclick: () => speak(t, 'us', w?.audio || {}) }, icon('volume'))),
+      m ? h('p', { class: 'muted' }, m.short_ar ? [h('span', { dir: 'rtl', lang: 'ar', class: 'ar' }, m.short_ar), ' · '] : '', (m.def_en || '').slice(0, 110)) : h('p', { class: 'muted small' }, 'Open it to download its meaning.'));
+  }).catch(() => {});
   host.append(
     h('section', { class: 'hero' }, h('h1', {}, 'Learn. Practice. Review. Remember.'),
       h('p', { class: 'muted' }, 'Search one word, several words separated by commas, or a phrase like “look after”. You can also type an Arabic word.'), searchForm(),
       h('div', { class: 'nav-grid' }, nav('#/scan', [icon('doc'), 'Document']), nav('#/lists', [icon('star'), 'My Lists']), nav('#/quiz', [icon('quiz'), 'Quiz']), nav('#/review', [icon('refresh'), 'Review']), nav('#/progress', [icon('chart'), 'Progress']))),
+    wotdHost,
     h('section', { class: 'card' }, h('h2', {}, [icon('flame'), 'Today']), h('div', { class: 'row gap wrap' },
       h('span', { class: 'badge big' }, `Streak: ${stats.streak} day${stats.streak === 1 ? '' : 's'}`), h('a', { class: 'badge big due-badge', href: '#/review' }, `Due today: ${stats.due}`), h('span', { class: 'badge big' }, `Learning: ${stats.learning}`), h('span', { class: 'badge big' }, `Learned: ${stats.learned}`))),
     recent.length ? h('section', { class: 'card' }, h('h2', {}, 'Recent searches'), h('div', { class: 'row gap wrap' }, recent.slice(0, 10).map((t) => h('a', { class: 'badge link', href: '#/word/' + encodeURIComponent(t) }, t)))) : null,
