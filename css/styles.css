@@ -148,3 +148,4 @@ img,svg,video{max-width:100%}
 .brand{min-height:44px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 .home-chips a,.badge.link,.chip-link{min-height:40px;display:inline-flex;align-items:center}
 .badge.due-badge{min-height:40px;display:inline-flex;align-items:center}
+.sel-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.sel-chips:empty{display:none}.sel-chip{display:inline-flex;align-items:center;gap:2px;padding:0 2px 0 12px;border:1px solid var(--border);border-radius:99px;background:var(--surface);font-weight:600}.icon-btn.small{min-width:36px;min-height:36px}.icon-btn.small .ico{width:18px;height:18px}
