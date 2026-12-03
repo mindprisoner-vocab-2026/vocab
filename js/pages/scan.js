@@ -41,11 +41,11 @@ export async function render(host) {
     // Long press a word to start selecting; then a normal tap adds or removes other words.
     let lpTimer = null, lpFired = false, lpX = 0, lpY = 0;
     textHost.addEventListener('pointerdown', (e) => { const t = e.target.closest('.tok'); if (!t || !readMode) return; lpFired = false; lpX = e.clientX; lpY = e.clientY; clearTimeout(lpTimer);
-      lpTimer = setTimeout(() => { lpFired = true; toggle(t, true); closeSheet(); try { navigator.vibrate?.(25); } catch { /* ignore */ } toast('Selected. Tap other words to add them.', 'info', 1800); }, 450); });
+      lpTimer = setTimeout(() => { lpFired = true; hidePop(); toggle(t, true); closeSheet(); try { navigator.vibrate?.(25); } catch { /* ignore */ } toast('Selected. Tap other words to add them.', 'info', 1800); }, 450); });
     textHost.addEventListener('pointermove', (e) => { if (lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) { clearTimeout(lpTimer); lpTimer = null; } });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) textHost.addEventListener(ev, () => { clearTimeout(lpTimer); lpTimer = null; });
     textHost.addEventListener('contextmenu', (e) => { if (readMode && e.target.closest('.tok')) e.preventDefault(); });
-    textHost.addEventListener('click', (e) => { const t = e.target.closest('.tok'); if (t && readMode && lpFired) { lpFired = false; return; } if (t && readMode && selected.size) { toggle(t); return; } if (t && readMode) { readWord(t); return; } if (t && dragMode === null) { toggle(t); openSheet(t.dataset.w, toggle, t); } });
+    textHost.addEventListener('click', (e) => { const t = e.target.closest('.tok'); if (t && readMode && lpFired) { lpFired = false; return; } if (t && readMode && selected.size) { hidePop(); toggle(t); return; } if (t && readMode) { readWord(t); return; } if (t && dragMode === null) { toggle(t); openSheet(t.dataset.w, toggle, t); } });
     textHost.addEventListener('pointerdown', (e) => { const t = e.target.closest('.tok'); if (t && !readMode && e.pointerType === 'mouse') { dragMode = !selected.has(t.dataset.w); dragTok = t; dragMoved = false; toggle(t, dragMode); e.preventDefault(); } });
     textHost.addEventListener('pointerover', (e) => { const t = e.target.closest('.tok'); if (t && dragMode !== null) { if (t !== dragTok) dragMoved = true; toggle(t, dragMode); } });
     window.addEventListener('pointerup', () => { if (dragTok && !dragMoved && textHost.isConnected) openSheet(dragTok.dataset.w, toggle, dragTok); dragTok = null; setTimeout(() => (dragMode = null), 0); });
@@ -115,7 +115,7 @@ export async function render(host) {
   function showText(text, opts = {}) {
     sentMode = false;
     readMode = !!opts.read; activeTok = null; textHost.classList.toggle('read-mode', readMode); textHost.setAttribute('aria-label', readMode ? 'Your text. Tap a word to hear it and see its translation.' : 'Recognised text. Tap words to select them.');
-    clear(textHost); selected.clear(); update(); clear(status); closeSheet();
+    clear(textHost); selected.clear(); update(); clear(status); closeSheet(); hidePop();
     const lines = text.split(/\r?\n/); let any = false;
     for (const line of lines) {
       const p = h('p', { class: 'ocr-line' });
@@ -141,12 +141,11 @@ export async function render(host) {
   const sentCount = h('strong', {}, '0'); const sentOut = h('div', { class: 'sent-out' });
   let autoRead = true; kvGet('sentAutoRead').then((v) => { if (v === false) { autoRead = false; autoChk.checked = false; } });
   const autoChk = h('input', { type: 'checkbox', checked: true, onchange: (e) => { autoRead = e.target.checked; kvSet('sentAutoRead', autoRead); } });
-  const listenBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => { if (playing) { stopPlayer(); setPlaying(false); } else listenSent(); } }, [icon('volume'), 'Read selected aloud']);
-  let playing = false; const setPlaying = (on) => { playing = on; clear(listenBtn); listenBtn.append(icon(on ? 'x' : 'volume'), on ? 'Stop reading' : 'Read selected aloud'); };
+  const listenBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => { if (playing) { stopPlayer(); setPlaying(false); } else listenSent(); } }, [icon('volume'), 'Read aloud']);
+  let playing = false; const setPlaying = (on) => { playing = on; clear(listenBtn); listenBtn.append(icon(on ? 'x' : 'volume'), on ? 'Stop' : 'Read aloud'); };
   const sentBar = h('div', { class: 'sent-bar', hidden: true },
-    h('label', { class: 'check-inline' }, autoChk, ' Read a sentence aloud when I tap it'),
-    h('div', { class: 'row between' }, h('span', {}, 'Selected: ', sentCount, ' sentence(s)'), h('button', { class: 'btn small', onclick: () => { sentSel.clear(); drawSent(); } }, 'Clear')),
-    h('div', { class: 'row gap wrap' },
+    h('div', { class: 'row between' }, h('span', {}, sentCount, ' selected'), h('label', { class: 'check-inline' }, autoChk, ' Read on tap'), h('button', { class: 'btn small', onclick: () => { sentSel.clear(); drawSent(); } }, 'Clear')),
+    h('div', { class: 'sent-actions' },
       listenBtn,
       h('button', { class: 'btn', onclick: () => translateSent() }, [icon('refresh'), 'Translate']),
       h('button', { class: 'btn primary', onclick: () => { const ts = [...sentSel].sort((a, b) => a - b).map((i) => sentences[i]); if (ts.length) openAddToList(ts); } }, [icon('plus'), 'Add to list'])));
@@ -155,7 +154,7 @@ export async function render(host) {
   function stopPlayer() { player?.stop(); player = null; }
   const splitSentences = (text) => { const out = []; for (const para of text.split(/\r?\n+/)) { const t = para.replace(/\s+/g, ' ').trim(); if (!t) continue; const m = t.match(/[^.!?؟…]+(?:[.!?؟…]+["'”’)\]]*|$)/g) || [t]; for (const x of m) { const y = x.trim(); if (/\p{L}/u.test(y)) out.push(y); } } return out; };
   function showSentences(text) {
-    sentMode = true; readMode = false; activeTok = null; selected.clear(); update(); closeSheet(); clear(status); clear(textHost); clear(sentOut); sentSel.clear();
+    sentMode = true; readMode = false; activeTok = null; selected.clear(); update(); closeSheet(); hidePop(); hint.hidden = true; clear(status); clear(textHost); clear(sentOut); sentSel.clear();
     textHost.classList.remove('read-mode'); textHost.classList.add('sent-mode'); textHost.setAttribute('aria-label', 'Your text. Tap sentences to select them.');
     sentences = splitSentences(text); tools.hidden = true;
     if (!sentences.length) { status.append(notice('No sentences found in that text.')); sentBar.hidden = true; return; }
