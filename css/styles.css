@@ -99,3 +99,5 @@ label{display:block;font-weight:600;margin:10px 0 4px}label .input,label select{
 .lb-cap{color:#ddd;font-size:.85rem;margin-top:8px;text-align:center}
 .ar-banner{background:rgba(79,124,255,.12);border:1px solid rgba(79,124,255,.4);border-radius:12px;padding:10px 12px;margin-bottom:8px;display:grid;gap:6px}
 .ar-banner .ar{font-size:1.25rem}.ar-wrap{grid-column:1/-1}
+.due-line{margin:2px 0 8px;font-size:.9rem;color:var(--muted,#667)}.due-line.has-due{color:var(--primary);font-weight:700}
+.due-badge{background:rgba(59,100,232,.12);color:var(--primary);text-decoration:none}.due-txt{margin-top:2px}
