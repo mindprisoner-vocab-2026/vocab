@@ -107,6 +107,7 @@ export async function saveImageLocally(term, remoteUrl, meta = {}) {
   await dbPut('images', { key: term + '|' + remoteUrl, term, url: remoteUrl, blob, savedAt: Date.now(), ...meta });
   return blob;
 }
+export async function saveBlobLocally(term, url, blob, meta = {}) { await dbPut('images', { key: term + '|' + url, term, url, blob, savedAt: Date.now(), ...meta }); }
 export async function getMainImageUrl(entry) {
   if (!entry?.mainImage) return null;
   const row = await dbGet('images', entry.term + '|' + entry.mainImage.url);
