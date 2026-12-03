@@ -101,3 +101,4 @@ label{display:block;font-weight:600;margin:10px 0 4px}label .input,label select{
 .ar-banner .ar{font-size:1.25rem}.ar-wrap{grid-column:1/-1}
 .due-line{margin:2px 0 8px;font-size:.9rem;color:var(--muted,#667)}.due-line.has-due{color:var(--primary);font-weight:700}
 .due-badge{background:rgba(59,100,232,.12);color:var(--primary);text-decoration:none}.due-txt{margin-top:2px}
+.voice-wrap{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.mic-btn.listening{background:#d64545;color:#fff;border-color:#d64545}.voice-note{flex-basis:100%}
