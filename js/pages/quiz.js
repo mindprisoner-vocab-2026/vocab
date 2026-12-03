@@ -35,7 +35,7 @@ export async function render(host, { params }) {
     runSession(sub, qs, { kind: 'quiz', title: terms.length === 1 ? terms[0] : 'Quiz', listIds: [], onExit: () => { location.hash = '#/progress'; } });
   }
   host.append(h('h1', {}, [icon('quiz'), 'Quiz']), area);
-  if (params.term) { host.querySelector('h1').textContent = [icon('quiz'), 'Quiz: '] + params.term; return start([params.term]); }
+  if (params.term) { { const h1 = host.querySelector('h1'); clear(h1); h1.append(icon('quiz'), 'Quiz: ' + params.term); } return start([params.term]); }
   source.value = 'due'; listChecks.hidden = false;
   if (params.list) { source.value = 'list:' + params.list; listChecks.hidden = true; }
   area.append(h('div', { class: 'card' }, h('label', {}, 'What do you want to practise?', source), listChecks, h('label', {}, 'Length', count),
