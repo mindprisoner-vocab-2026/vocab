@@ -102,3 +102,4 @@ label{display:block;font-weight:600;margin:10px 0 4px}label .input,label select{
 .due-line{margin:2px 0 8px;font-size:.9rem;color:var(--muted,#667)}.due-line.has-due{color:var(--primary);font-weight:700}
 .due-badge{background:rgba(59,100,232,.12);color:var(--primary);text-decoration:none}.due-txt{margin-top:2px}
 .voice-wrap{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.mic-btn.listening{background:#d64545;color:#fff;border-color:#d64545}.voice-note{flex-basis:100%}
+.tok-sheet{position:sticky;bottom:72px;z-index:20;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);margin-top:10px}.sheet-word{font-size:1.15rem}.sheet-info{margin-top:8px}
