@@ -9,7 +9,7 @@ import { normalizeTerm } from '../utils.js';
 import { translateToArabic } from '../../services/translationService.js';
 import { lemmaCandidates } from '../../services/lemma.js';
 import { speak, speakSequence } from '../../services/speechService.js';
-import { getSettings, addContext } from '../store.js';
+import { getSettings, addContext, kvGet, kvSet } from '../store.js';
 
 const STOP = new Set(['the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'is', 'it', 'on', 'at', 'for', 'be', 'as', 'by']);
 export async function render(host) {
@@ -124,10 +124,15 @@ export async function render(host) {
     h('button', { type: 'button', class: 'btn pill', id: 'mode-words', 'aria-pressed': 'true', onclick: () => setView('words') }, 'Words'),
     h('button', { type: 'button', class: 'btn pill', id: 'mode-sent', 'aria-pressed': 'false', onclick: () => setView('sentences') }, 'Sentences'));
   const sentCount = h('strong', {}, '0'); const sentOut = h('div', { class: 'sent-out' });
+  let autoRead = true; kvGet('sentAutoRead').then((v) => { if (v === false) { autoRead = false; autoChk.checked = false; } });
+  const autoChk = h('input', { type: 'checkbox', checked: true, onchange: (e) => { autoRead = e.target.checked; kvSet('sentAutoRead', autoRead); } });
+  const listenBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => { if (playing) { stopPlayer(); setPlaying(false); } else listenSent(); } }, [icon('volume'), 'Read selected aloud']);
+  let playing = false; const setPlaying = (on) => { playing = on; clear(listenBtn); listenBtn.append(icon(on ? 'x' : 'volume'), on ? 'Stop reading' : 'Read selected aloud'); };
   const sentBar = h('div', { class: 'sent-bar', hidden: true },
+    h('label', { class: 'check-inline' }, autoChk, ' Read a sentence aloud when I tap it'),
     h('div', { class: 'row between' }, h('span', {}, 'Selected: ', sentCount, ' sentence(s)'), h('button', { class: 'btn small', onclick: () => { sentSel.clear(); drawSent(); } }, 'Clear')),
     h('div', { class: 'row gap wrap' },
-      h('button', { class: 'btn', onclick: () => listenSent() }, [icon('volume'), 'Listen']),
+      listenBtn,
       h('button', { class: 'btn', onclick: () => translateSent() }, [icon('refresh'), 'Translate']),
       h('button', { class: 'btn primary', onclick: () => { const ts = [...sentSel].sort((a, b) => a - b).map((i) => sentences[i]); if (ts.length) openAddToList(ts); } }, [icon('plus'), 'Add to list'])));
   function load(text) { lastText = text; modeBar.hidden = false; if (view === 'sentences') showSentences(text); else showWords(text); }
@@ -145,9 +150,9 @@ export async function render(host) {
   }
   function showWords(text) { sentMode = false; textHost.classList.remove('sent-mode'); sentBar.hidden = true; clear(sentOut); stopPlayer(); showText(text, { read: true }); }
   function drawSent() { sentCount.textContent = sentSel.size; sentBar.hidden = !sentMode || !sentences.length; textHost.querySelectorAll('.sent').forEach((b) => { const on = sentSel.has(+b.dataset.i); b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); if (!sentSel.size) clear(sentOut); }
-  textHost.addEventListener('click', (e) => { const b = e.target.closest('.sent'); if (!b || !sentMode) return; const i = +b.dataset.i; sentSel.has(i) ? sentSel.delete(i) : sentSel.add(i); drawSent(); });
+  textHost.addEventListener('click', (e) => { const b = e.target.closest('.sent'); if (!b || !sentMode) return; const i = +b.dataset.i; const adding = !sentSel.has(i); adding ? sentSel.add(i) : sentSel.delete(i); drawSent(); if (adding && autoRead) { stopPlayer(); setPlaying(false); player = speakSequence([sentences[i]], accentNow, (k) => textHost.querySelectorAll('.sent').forEach((x) => x.classList.toggle('speaking', k >= 0 && +x.dataset.i === i))); } else if (!adding) { stopPlayer(); setPlaying(false); } });
   const picked = () => [...sentSel].sort((a, b) => a - b);
-  function listenSent() { const idx = picked(); if (!idx.length) return; stopPlayer(); player = speakSequence(idx.map((i) => sentences[i]), accentNow, (k) => textHost.querySelectorAll('.sent').forEach((b) => b.classList.toggle('speaking', k >= 0 && +b.dataset.i === idx[k]))); if (!player.supported) toast('Pronunciation is not available on this device.', 'info'); }
+  function listenSent() { const idx = picked(); if (!idx.length) return; stopPlayer(); player = speakSequence(idx.map((i) => sentences[i]), accentNow, (k) => { setPlaying(k >= 0); textHost.querySelectorAll('.sent').forEach((b) => b.classList.toggle('speaking', k >= 0 && +b.dataset.i === idx[k])); }); setPlaying(true); if (!player.supported) toast('Pronunciation is not available on this device.', 'info'); }
   async function translateSent() {
     const idx = picked(); if (!idx.length) return; if (!isOnline()) { toast('Translation needs an internet connection.', 'error'); return; }
     clear(sentOut); sentOut.append(spinner('Translating…')); const rows = [];
