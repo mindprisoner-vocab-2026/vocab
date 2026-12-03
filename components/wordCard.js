@@ -1,3 +1,4 @@
+import { icon, dot } from './icons.js';
 import { h, ar, clear, spinner, notice } from '../js/dom.js';
 import { speak } from '../services/speechService.js';
 import { TYPE_LABELS } from '../services/phraseClassifier.js';
@@ -37,9 +38,9 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
   function listenButtons() {
     const set = async (a) => { accent = a; await saveSettings({ accent: a }); speak(entry.term, a, entry.audio); draw(); };
     return h('div', { class: 'row gap wrap', role: 'group', 'aria-label': 'Pronunciation' },
-      h('button', { class: 'btn primary', 'aria-label': 'Listen to pronunciation', onclick: () => { if (!speak(entry.term, accent, entry.audio)) toast('Speech is not supported in this browser.', 'error'); } }, '🔊 Listen'),
-      h('button', { class: 'btn pill', 'aria-pressed': accent === 'us', onclick: () => set('us') }, '🇺🇸 American'),
-      h('button', { class: 'btn pill', 'aria-pressed': accent === 'uk', onclick: () => set('uk') }, '🇬🇧 British'));
+      h('button', { class: 'btn primary', 'aria-label': 'Listen to pronunciation', onclick: () => { if (!speak(entry.term, accent, entry.audio)) toast('Speech is not supported in this browser.', 'error'); } }, [icon('volume'), 'Listen']),
+      h('button', { class: 'btn pill', 'aria-pressed': accent === 'us', onclick: () => set('us') }, 'American'),
+      h('button', { class: 'btn pill', 'aria-pressed': accent === 'uk', onclick: () => set('uk') }, 'British'));
   }
 
   function meaningBlock(m, i) {
@@ -49,7 +50,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
       h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English'), m.def_en),
       m.def_ar ? h('p', { class: 'ar-def' }, h('span', { class: 'lbl' }, 'العربية'), ar(m.def_ar)) : null,
       m.examples.length ? h('div', { class: 'examples' }, h('div', { class: 'lbl' }, 'Examples'), m.examples.map((ex) => h('div', { class: 'example' },
-        h('button', { class: 'icon-btn', 'aria-label': 'Listen to example', onclick: () => speak(ex.en, accent, {}) }, '🔊'),
+        h('button', { class: 'icon-btn', 'aria-label': 'Listen to example', onclick: () => speak(ex.en, accent, {}) }, icon('volume')),
         h('div', {}, h('div', { class: 'ex-en' }, ex.en), ex.ar ? h('div', { class: 'ex-ar' }, ar(ex.ar)) : null)))) : h('p', { class: 'muted small' }, 'No example available for this meaning.'),
       m.synonyms?.length ? h('p', { class: 'muted small' }, 'Similar: ' + m.synonyms.join(', ')) : null);
   }
@@ -69,8 +70,8 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
       h('figure', { class: 'hero-img' }, h('img', { src: imgUrl || placeholderImage(entry.term), alt: 'Picture for ' + entry.term, class: imgUrl ? 'zoomable' : '', title: imgUrl ? 'Tap to enlarge' : '', onclick: imgUrl ? () => openLightbox(imgUrl, entry.term, entry.mainImage?.credit) : null }),
         h('figcaption', { class: 'muted small' }, imgUrl && entry.mainImage ? 'Photo: ' + (entry.mainImage.credit || entry.mainImage.source || '') : (isOnline() ? 'No photo found for this word yet.' : 'Offline: photos need a connection.'))),
       h('div', { class: 'row gap wrap' },
-        h('button', { class: 'btn', onclick: () => openGallery(entry, () => { imgUrl = null; ensureImage(); }) }, '📷 More Photos'),
-        h('button', { class: 'btn', onclick: () => openAi(entry, () => { imgUrl = null; ensureImage(); }) }, '✨ AI Image')),
+        h('button', { class: 'btn', onclick: () => openGallery(entry, () => { imgUrl = null; ensureImage(); }) }, [icon('camera'), 'More Photos']),
+        h('button', { class: 'btn', onclick: () => openAi(entry, () => { imgUrl = null; ensureImage(); }) }, [icon('sparkles'), 'AI Image'])),
       first ? h('div', { class: 'summary' },
         first.short_ar ? h('div', { class: 'short-ar big' }, ar(first.short_ar)) : null,
         h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English Explanation'), first.def_en),
@@ -91,19 +92,19 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
     clear(statusHost); const inLists = await listsContaining(entry.term); if (!inLists.length) return;
     const st = await getState(entry.term); const learned = st?.status === 'learned';
     statusHost.append(h('span', { class: 'badge due-badge', id: 'due-badge' }, fmtDue(st)), h('button', { class: 'btn pill status ' + (learned ? 'learned' : 'learning'), 'aria-label': 'Change status. Currently ' + (learned ? 'Learned' : 'Learning'),
-      onclick: async () => { await setStatus(entry.term, learned ? 'learning' : 'learned'); } }, learned ? '🟢 Learned' : '🟡 Learning'));
+      onclick: async () => { await setStatus(entry.term, learned ? 'learning' : 'learned'); } }, learned ? [dot('learned'), 'Learned'] : [dot('learning'), 'Learning']));
   }
   const onBus = () => { if (root.isConnected) refreshStatus(); else bus.removeEventListener('change', onBus); };
   bus.addEventListener('change', onBus);
 
   function actionsBlock() {
     refreshStatus();
-    return [h('button', { class: 'btn primary', onclick: () => openAddToList([entry.term]) }, '⭐ Add to List'),
-      h('a', { class: 'btn', href: '#/quiz?term=' + encodeURIComponent(entry.term) }, '🧠 Quiz this word'), statusHost];
+    return [h('button', { class: 'btn primary', onclick: () => openAddToList([entry.term]) }, [icon('star'), 'Add to List']),
+      h('a', { class: 'btn', href: '#/quiz?term=' + encodeURIComponent(entry.term) }, [icon('quiz'), 'Quiz this word']), statusHost];
   }
   function noteBlock() {
     const ta = h('textarea', { class: 'input', rows: 3, placeholder: 'Write a personal note (optional)…', 'aria-label': 'My Notes for ' + entry.term });
-    const wrap = h('details', { class: 'notes' }, h('summary', {}, '📝 My Notes'), ta);
+    const wrap = h('details', { class: 'notes' }, h('summary', {}, [icon('edit'), 'My Notes']), ta);
     getNote(entry.term).then((t) => { ta.value = t; if (t) wrap.open = true; });
     let timer; ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => saveNote(entry.term, ta.value), 400); });
     ta.addEventListener('blur', () => saveNote(entry.term, ta.value));
@@ -154,7 +155,7 @@ async function openAi(entry, onChanged) {
       const shown = r.blob ? URL.createObjectURL(r.blob) : r.image;
       out.append(h('img', { src: shown, alt: 'AI image for ' + entry.term, class: 'ai-result' }),
         h('button', { class: 'btn', onclick: async () => { try { if (r.blob) await saveBlobLocally(entry.term, r.image, r.blob, { ai: true, credit: 'AI generated' }); else await saveImageLocally(entry.term, r.image, { ai: true, credit: 'AI generated' }); entry.mainImage = { url: r.image, credit: 'AI generated', source: 'ai', chosen: true, v: 2 }; await saveEntry(entry); toast('Saved as main picture.', 'success'); onChanged(); } catch { toast('Could not save the image.', 'error'); } } }, 'Use as main picture'));
-    } }, '✨ Generate'), out);
+    } }, [icon('sparkles'), 'Generate']), out);
   openModal({ title: 'AI Image: ' + entry.term, body });
 }
 
