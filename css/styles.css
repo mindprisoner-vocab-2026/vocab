@@ -145,3 +145,6 @@ img,svg,video{max-width:100%}
 @media(min-width:700px){.voice-wrap{display:flex;flex:0 0 auto}.voice-wrap .btn{width:auto}}
 .hero h1{display:block;font-size:1.75rem;line-height:1.25}
 .counter-row{flex-wrap:nowrap;gap:6px;padding:6px 12px}.counter-row .chip{white-space:nowrap;padding:3px 10px}.expand-btn{margin-left:auto;padding:4px 10px;font-size:var(--fs-sm);min-height:36px;text-transform:none;white-space:nowrap}
+.brand{min-height:44px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.home-chips a,.badge.link,.chip-link{min-height:40px;display:inline-flex;align-items:center}
+.badge.due-badge{min-height:40px;display:inline-flex;align-items:center}
