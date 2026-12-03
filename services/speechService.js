@@ -44,3 +44,13 @@ export function speak(text, accent = 'us', audio = {}) {
   }
   return tts(text, lang);
 }
+
+// Read several sentences one after another with the best local voice. Returns { stop }.
+export function speakSequence(texts, accent = 'us', onStep) {
+  let stopped = false; const lang = accent === 'uk' ? 'en-GB' : 'en-US';
+  if (!speechSupported()) return { stop() {}, supported: false };
+  speechSynthesis.cancel();
+  const items = [...texts];
+  items.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t); u.lang = lang; const v = pickVoice(lang); if (v) u.voice = v; u.rate = 0.92; u.onstart = () => { if (!stopped) onStep?.(i); }; u.onend = () => { if (i === items.length - 1) onStep?.(-1); }; speechSynthesis.speak(u); });
+  return { stop() { stopped = true; speechSynthesis.cancel(); onStep?.(-1); }, supported: true };
+}
