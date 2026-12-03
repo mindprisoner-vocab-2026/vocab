@@ -22,7 +22,15 @@ export async function render(host) {
   const chips = h('div', { class: 'sel-chips', 'aria-label': 'Selected words' });
   const drawChips = () => { clear(chips); const acc = accentNow; for (const w of selected) chips.append(h('span', { class: 'sel-chip' }, h('span', {}, w), h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Listen to ' + w, onclick: () => { if (!speak(w, acc, {})) toast('Pronunciation is not available on this device.', 'info'); } }, icon('volume')), h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Remove ' + w, onclick: () => { const t = textHost.querySelector(`.tok[data-w="${CSS.escape(w)}"]`); if (t) toggle(t, false); else { selected.delete(w); update(); } } }, icon('x')))); };
   let accentNow = 'us'; getSettings().then((st) => { accentNow = st.accent || 'us'; });
-  const update = () => { counter.textContent = selected.size; addBtn.disabled = !selected.size; drawChips(); };
+  const hint = h('p', { class: 'muted small', hidden: true }, 'Tap a word to hear and translate it. Press and hold a word to start selecting several, then tap more words and add them to a list.');
+  const pickCount = h('strong', {}, '0');
+  const clearSel = () => { selected.clear(); textHost.querySelectorAll('.tok.sel').forEach((t) => { t.classList.remove('sel'); t.setAttribute('aria-pressed', 'false'); }); update(); };
+  const pickBar = h('div', { class: 'pick-bar', hidden: true, role: 'region', 'aria-label': 'Selected words' },
+    h('span', { class: 'pick-count' }, pickCount, ' selected'),
+    h('button', { class: 'btn', type: 'button', onclick: async () => { for (const w of [...selected]) { if (!selected.size) break; speak(w, accentNow, {}); await new Promise((r) => setTimeout(r, 1800)); } } }, [icon('volume'), 'Listen']),
+    h('button', { class: 'btn primary', type: 'button', onclick: () => { const terms = [...selected]; if (!terms.length) return; openAddToList(terms, { onDone: () => { clearSel(); if (isOnline()) { toast('Downloading word details in the background…'); terms.reduce((pr, t) => pr.then(() => lookupWord(t).catch(() => {})), Promise.resolve()); } else toast('You are offline: details will download when you reconnect.', 'info'); } }); } }, [icon('star'), 'Add to list']),
+    h('button', { class: 'btn', type: 'button', 'aria-label': 'Clear selection', onclick: () => clearSel() }, [icon('x'), 'Clear']));
+  const update = () => { counter.textContent = selected.size; pickCount.textContent = selected.size; pickBar.hidden = !(readMode && selected.size); addBtn.disabled = !selected.size; drawChips(); };
   const addBtn = h('button', { class: 'btn primary', disabled: true, onclick: async () => {
     const terms = [...selected]; openAddToList(terms, { onDone: () => { if (isOnline()) { toast('Downloading word details in the background…'); terms.reduce((p, t) => p.then(() => lookupWord(t).catch(() => {})), Promise.resolve()); } else toast('You are offline: details will download when you reconnect.', 'info'); } });
   } }, 'Add Selected Words');
@@ -30,7 +38,14 @@ export async function render(host) {
   let dragMode = null, dragTok = null, dragMoved = false, readMode = false, activeTok = null;
   const toggle = (tok, force) => { const w = tok.dataset.w; const on = force ?? !selected.has(w);
       textHost.querySelectorAll(`.tok[data-w="${CSS.escape(w)}"]`).forEach((t) => { t.classList.toggle('sel', on); t.setAttribute('aria-pressed', on); }); on ? selected.add(w) : selected.delete(w); update(); };
-    textHost.addEventListener('click', (e) => { const t = e.target.closest('.tok'); if (t && readMode) { readWord(t); return; } if (t && dragMode === null) { toggle(t); openSheet(t.dataset.w, toggle, t); } });
+    // Long press a word to start selecting; then a normal tap adds or removes other words.
+    let lpTimer = null, lpFired = false, lpX = 0, lpY = 0;
+    textHost.addEventListener('pointerdown', (e) => { const t = e.target.closest('.tok'); if (!t || !readMode) return; lpFired = false; lpX = e.clientX; lpY = e.clientY; clearTimeout(lpTimer);
+      lpTimer = setTimeout(() => { lpFired = true; toggle(t, true); closeSheet(); try { navigator.vibrate?.(25); } catch { /* ignore */ } toast('Selected. Tap other words to add them.', 'info', 1800); }, 450); });
+    textHost.addEventListener('pointermove', (e) => { if (lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) { clearTimeout(lpTimer); lpTimer = null; } });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) textHost.addEventListener(ev, () => { clearTimeout(lpTimer); lpTimer = null; });
+    textHost.addEventListener('contextmenu', (e) => { if (readMode && e.target.closest('.tok')) e.preventDefault(); });
+    textHost.addEventListener('click', (e) => { const t = e.target.closest('.tok'); if (t && readMode && lpFired) { lpFired = false; return; } if (t && readMode && selected.size) { toggle(t); return; } if (t && readMode) { readWord(t); return; } if (t && dragMode === null) { toggle(t); openSheet(t.dataset.w, toggle, t); } });
     textHost.addEventListener('pointerdown', (e) => { const t = e.target.closest('.tok'); if (t && !readMode && e.pointerType === 'mouse') { dragMode = !selected.has(t.dataset.w); dragTok = t; dragMoved = false; toggle(t, dragMode); e.preventDefault(); } });
     textHost.addEventListener('pointerover', (e) => { const t = e.target.closest('.tok'); if (t && dragMode !== null) { if (t !== dragTok) dragMoved = true; toggle(t, dragMode); } });
     window.addEventListener('pointerup', () => { if (dragTok && !dragMoved && textHost.isConnected) openSheet(dragTok.dataset.w, toggle, dragTok); dragTok = null; setTimeout(() => (dragMode = null), 0); });
@@ -85,7 +100,7 @@ export async function render(host) {
   function showText(text, opts = {}) {
     sentMode = false;
     readMode = !!opts.read; activeTok = null; textHost.classList.toggle('read-mode', readMode); textHost.setAttribute('aria-label', readMode ? 'Your text. Tap a word to hear it and see its translation.' : 'Recognised text. Tap words to select them.');
-    clear(textHost); selected.clear(); clear(status); closeSheet();
+    clear(textHost); selected.clear(); update(); clear(status); closeSheet();
     const lines = text.split(/\r?\n/); let any = false;
     for (const line of lines) {
       const p = h('p', { class: 'ocr-line' });
@@ -99,7 +114,7 @@ export async function render(host) {
       }
       textHost.append(p);
     }
-    tools.hidden = readMode || !any; if (!any) status.append(notice('No words found in that text.'));
+    tools.hidden = readMode || !any; hint.hidden = !(readMode && any); if (!any) status.append(notice('No words found in that text.'));
     update();
   }
 
@@ -158,7 +173,7 @@ export async function render(host) {
   host.append(h('h1', {}, [icon('doc'), 'Document']), h('p', { class: 'muted' }, 'Take a photo of a page, choose an image, or paste text. Then tap any word to hear it and see its translation.'),
     h('div', { class: 'row gap wrap' }, h('label', { class: 'btn primary', for: 'cam-input', tabindex: 0, role: 'button' }, [icon('camera'), 'Open Camera']), h('label', { class: 'btn', for: 'file-input', tabindex: 0, role: 'button' }, [icon('image'), 'Choose Image']), camera, gallery),
     pasteCard,
-    !isOnline() ? notice('Text recognition needs to download its engine once. Connect to the internet first, or paste text below.', 'warn') : null, status, preview, modeBar, tools, chips, textHost, sentOut, sentBar, sheet);
+    !isOnline() ? notice('Text recognition needs to download its engine once. Connect to the internet first, or paste text below.', 'warn') : null, status, preview, modeBar, tools, chips, hint, textHost, pickBar, sentOut, sentBar, sheet);
   const runPaste = () => { if (!paste.value.trim()) { clear(status); status.append(notice('Paste or type some text first.', 'warn')); paste.focus(); return; } load(paste.value); textHost.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   paste.addEventListener('paste', () => setTimeout(() => { if (paste.value.trim()) load(paste.value); }, 50));
-      }
+}
