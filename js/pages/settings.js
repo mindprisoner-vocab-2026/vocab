@@ -21,8 +21,21 @@ export async function render(host) {
   });
   const theme = h('select', { class: 'input', 'aria-label': 'Theme', onchange: async (e) => { await saveSettings({ theme: e.target.value }); applyTheme(); } }, ['auto', 'light', 'dark'].map((t) => h('option', { value: t, selected: s.theme === t }, t[0].toUpperCase() + t.slice(1))));
   const thr = h('input', { class: 'input', type: 'number', min: 1, max: 10, value: s.learnThreshold, 'aria-label': 'Correct answers in a row to mark Learned', onchange: (e) => saveSettings({ learnThreshold: Math.max(1, +e.target.value || 3) }) });
+  const wc = s.wotd || { on: false, time: '09:00' }; const wmsg = h('p', { class: 'muted small', role: 'status' });
+  const wTime = h('input', { class: 'input', type: 'time', value: wc.time || '09:00', 'aria-label': 'Notification time', onchange: async (e) => { const cur = (await getSettings()).wotd || {}; await saveSettings({ wotd: { ...cur, time: e.target.value || '09:00', lastFired: '' } }); } });
+  const wOn = h('input', { type: 'checkbox', checked: !!wc.on, 'aria-label': 'Daily word notification', onchange: async (e) => {
+    const cur = (await getSettings()).wotd || {}; let on = e.target.checked; wmsg.textContent = '';
+    if (on) {
+      if (!('Notification' in window)) { wmsg.textContent = 'This browser has no notifications. You will still see the word on the home page.'; }
+      else if (Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* ignore */ } }
+      if ('Notification' in window && Notification.permission === 'denied') { wmsg.textContent = 'Notifications are blocked in the browser settings. A banner will show inside the app instead.'; }
+    }
+    await saveSettings({ wotd: { ...cur, on, time: wTime.value || '09:00', lastFired: '' } });
+  } });
+  const wotdRow = h('div', {}, h('label', { class: 'row gap' }, wOn, ' Notify me every day at ', wTime), wmsg);
   host.append(h('h1', {}, [icon('settings'), 'Settings & Backup']),
     h('section', { class: 'card' }, h('h2', {}, 'Appearance & learning'), h('label', {}, 'Theme', theme), h('label', {}, 'Correct answers in a row to mark a word Learned', thr)),
+    h('section', { class: 'card' }, h('h2', {}, [icon('bell'), 'Word of the day']), h('p', { class: 'muted' }, 'One word from your lists every day, on the home page. You can also get a notification (it appears when the app is open or running in the background on your phone).'), wotdRow),
     h('section', { class: 'card' }, h('h2', {}, 'Backup / Restore'), h('p', { class: 'muted' }, 'Everything stays on this device. Export a JSON file to keep a copy or move to another device.'),
       h('div', { class: 'row gap wrap' }, h('button', { class: 'btn primary', onclick: async () => { downloadText(`vocab-backup-${todayKey()}.json`, await exportAll()); toast('Backup downloaded.', 'success'); } }, [icon('download'), 'Export backup (JSON)']),
         h('label', { class: 'btn', for: 'restore-input', role: 'button', tabindex: 0 }, [icon('upload'), 'Restore from JSON']), file), msg),
