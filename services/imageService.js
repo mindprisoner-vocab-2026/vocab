@@ -73,9 +73,8 @@ const providers = {
 };
 export function registerPhotoProvider(id, p) { providers[id] = p; }
 
-export function placeholderImage(term) {
-  const hue = [...term].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,60%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},70%,45%)"/></linearGradient></defs><rect width="640" height="400" fill="url(#g)"/><text x="320" y="215" text-anchor="middle" font-family="Georgia,serif" font-size="${term.length > 12 ? 44 : 72}" fill="#fff" font-weight="700">${term.replace(/[<>&]/g, '')}</text></svg>`;
+export function placeholderImage() { // quiet neutral placeholder: no word, no poster
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400"><rect width="640" height="400" fill="#eef0f3"/><g fill="none" stroke="#b7bdc7" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"><rect x="260" y="150" width="120" height="100" rx="12"/><circle cx="295" cy="185" r="10"/><path d="M268 240l30-32 22 22 14-14 38 24"/></g></svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 export async function searchPhotos(term, opts = {}) {
