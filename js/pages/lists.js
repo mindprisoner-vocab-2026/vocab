@@ -21,10 +21,9 @@ export async function render(host) {
     if (!perList.length) { list.append(h('div', { class: 'card empty' }, h('h3', {}, 'No lists yet'), h('p', { class: 'muted' }, 'Create a list, then add words from any search result with Add to List.'))); return; }
     for (const l of perList) list.append(h('div', { class: 'card list-card' },
       h('h3', {}, h('a', { href: '#/list/' + l.id }, l.name)), h('p', { class: 'muted' }, `${l.count} words · ${l.learning} Learning · ${l.learned} Learned`), h('p', { class: 'due-line' + (l.due ? ' has-due' : '') }, `${l.due} due today · ${l.fresh} new`),
-      h('div', { class: 'row gap wrap' }, h('a', { class: 'btn', href: '#/list/' + l.id }, 'Open'),
-        h('a', { class: 'btn', href: '#/quiz?list=' + l.id }, [icon('quiz'), 'Quiz']), h('a', { class: 'btn', href: '#/review?list=' + l.id }, [icon('refresh'), 'Review']),
-        h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename list', 'List name', l.name); if (n) { await renameList(l.id, n); draw(); } } }, [icon('edit'), 'Rename']),
-        h('button', { class: 'btn danger-outline', onclick: async () => { if (await confirmDialog('Delete list?', `Delete “${l.name}”? The words stay cached, but leave this list.`, 'Delete', true)) { await deleteList(l.id); draw(); } } }, [icon('trash'), 'Delete']))));
+      h('div', { class: 'row gap wrap' }, h('a', { class: 'btn', href: '#/list/' + l.id }, 'Open'), h('a', { class: 'btn primary', href: '#/quiz?list=' + l.id }, [icon('quiz'), 'Practice']),
+        moreMenu([['Rename', 'edit', async () => { const n = await promptDialog('Rename list', 'List name', l.name); if (n) { await renameList(l.id, n); draw(); } }],
+          ['Delete', 'trash', async () => { if (await confirmDialog('Delete list?', `Delete “${l.name}”? The words stay cached, but leave this list.`, 'Delete', true)) { await deleteList(l.id); draw(); } }, true]]))));
   }
   draw();
 }
@@ -44,10 +43,10 @@ export async function renderDetail(host, { arg }) {
     const cur = (await getLists()).find((x) => x.id === l.id); if (!cur) return; clear(body); clear(head);
     const states = await Promise.all(cur.terms.map(getState)); const dueN = states.filter((x) => isDueState(x)).length, newN = states.filter((x) => isNewState(x)).length; const learned = states.filter((s) => s?.status === 'learned').length;
     head.append(h('h1', {}, cur.name), h('p', { class: 'muted' }, `${cur.terms.length} words · ${cur.terms.length - learned} Learning · ${learned} Learned`), h('p', { class: 'due-line' + (dueN ? ' has-due' : '') }, `${dueN} due today · ${newN} new`),
-      h('div', { class: 'row gap wrap' }, h('a', { class: 'btn primary', href: '#/quiz?list=' + cur.id }, [icon('quiz'), 'Quiz']),
+      h('div', { class: 'row gap wrap' }, h('a', { class: 'btn primary', href: '#/quiz?list=' + cur.id }, [icon('quiz'), 'Practice']),
         h('button', { class: 'btn', onclick: () => { if (!cur.terms.length) return toast('This list is empty.', 'error'); listenHost.replaceChildren(listenMode(cur.terms, (t) => getWord(t), 'us')); } }, [icon('volume'), 'Listen mode']),
-        h('button', { class: 'btn', onclick: () => exportAnki([cur.id]) }, [icon('download'), 'Anki']), h('a', { class: 'btn', href: '#/review?list=' + cur.id }, [icon('refresh'), 'Review']),
-        h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename list', 'List name', cur.name); if (n) { await renameList(cur.id, n); draw(); } } }, [icon('edit'), 'Rename'])));
+        moreMenu([['Export to Anki', 'download', () => exportAnki([cur.id])], ['Rename', 'edit', async () => { const n = await promptDialog('Rename list', 'List name', cur.name); if (n) { await renameList(cur.id, n); draw(); } }],
+          ['Delete list', 'trash', async () => { if (await confirmDialog('Delete list?', `Delete “${cur.name}”? The words stay cached, but leave this list.`, 'Delete', true)) { await deleteList(cur.id); location.hash = '#/lists'; } }, true]])));
     if (!cur.terms.length) body.append(h('div', { class: 'card empty' }, 'This list is empty. Add words above or from a search result.'));
     for (const [i, t] of cur.terms.entries()) {
       const w = await getWord(t); const st = states[i]; const isLearned = st?.status === 'learned';
@@ -69,4 +68,12 @@ export async function exportAnki(ids) {
     downloadText(`anki-words-${todayKey()}.txt`, text, 'text/plain');
     toast(`Anki file downloaded: ${count} word${count === 1 ? '' : 's'}` + (skipped ? ` (${skipped} learned skipped).` : '.'), 'success', 5000);
   } catch (e) { toast('Could not create the Anki file: ' + (e.message || e), 'error'); }
+}
+
+// A small "..." menu that closes itself after a choice or an outside tap.
+function moreMenu(items) {
+  const d = h('details', { class: 'more-menu' }, h('summary', { class: 'btn', 'aria-label': 'More actions' }, icon('more')),
+    h('div', { class: 'menu' }, items.map(([label, ic, fn, danger]) => h('button', { type: 'button', class: danger ? 'danger' : '', onclick: async () => { d.open = false; await fn(); } }, [icon(ic), label]))));
+  document.addEventListener('pointerdown', (e) => { if (d.open && !d.contains(e.target)) d.open = false; });
+  return d;
 }
