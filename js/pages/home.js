@@ -44,13 +44,16 @@ export async function render(host) {
       h('a', { class: 'word-link wotd-term', href: '#/word/' + encodeURIComponent(t) }, t), h('button', { class: 'icon-btn', 'aria-label': 'Listen to ' + t, onclick: () => speak(t, 'us', w?.audio || {}) }, icon('volume'))),
       m ? h('p', { class: 'muted' }, m.short_ar ? [h('span', { dir: 'rtl', lang: 'ar', class: 'ar' }, m.short_ar), ' · '] : '', (m.def_en || '').slice(0, 110)) : h('p', { class: 'muted small' }, 'Open it to download its meaning.'));
   }).catch(() => {});
+  const tipsHost = h('section', { class: 'card quick-start', hidden: true });
+  kvGet('tipsSeen').then((seen) => { if (seen) return; tipsHost.hidden = false;
+    tipsHost.append(h('h2', {}, 'Quick start'), h('ol', {}, h('li', {}, 'Search any word above to see its photo, meaning and Arabic.'), h('li', {}, 'Tap Add to List on a word to keep it.'), h('li', {}, 'Open Document, paste a text, and tap any word to hear and translate it.'), h('li', {}, 'Press Practice every day. The app shows each word when it is time.')),
+      h('button', { class: 'btn primary', onclick: async () => { const { kvSet } = await import('../store.js'); await kvSet('tipsSeen', true); tipsHost.hidden = true; } }, 'Got it')); });
   host.append(
     h('section', { class: 'hero' }, h('h1', {}, 'Learn. Practice. Review. Remember.'),
-      h('p', { class: 'muted' }, 'Search one word, several words separated by commas, or a phrase like “look after”. You can also type an Arabic word.'), searchForm(),
-      h('div', { class: 'nav-grid' }, nav('#/scan', [icon('doc'), 'Document']), nav('#/lists', [icon('star'), 'My Lists']), nav('#/quiz', [icon('quiz'), 'Quiz']), nav('#/review', [icon('refresh'), 'Review']), nav('#/progress', [icon('chart'), 'Progress']))),
-    wotdHost,
+      h('p', { class: 'muted' }, 'Search one word, several words separated by commas, or a phrase like “look after”. You can also type an Arabic word.'), searchForm()),
+    tipsHost, wotdHost,
     h('section', { class: 'card' }, h('h2', {}, [icon('flame'), 'Today']), h('div', { class: 'row gap wrap' },
-      h('span', { class: 'badge big' }, `Streak: ${stats.streak} day${stats.streak === 1 ? '' : 's'}`), h('a', { class: 'badge big due-badge', href: '#/review' }, `Due today: ${stats.due}`), h('span', { class: 'badge big' }, `Learning: ${stats.learning}`), h('span', { class: 'badge big' }, `Learned: ${stats.learned}`))),
+      h('span', { class: 'badge big' }, `Streak: ${stats.streak} day${stats.streak === 1 ? '' : 's'}`), h('a', { class: 'badge big due-badge', href: '#/quiz' }, `Due today: ${stats.due}`), h('span', { class: 'badge big' }, `Learning: ${stats.learning}`), h('span', { class: 'badge big' }, `Learned: ${stats.learned}`)), stats.learning + stats.learned ? h('a', { class: 'btn primary wide', href: '#/quiz', style: 'margin-top:.7rem' }, [icon('quiz'), 'Start practice']) : null),
     recent.length ? h('section', { class: 'card' }, h('h2', {}, 'Recent searches'), h('div', { class: 'row gap wrap' }, recent.slice(0, 10).map((t) => h('a', { class: 'badge link', href: '#/word/' + encodeURIComponent(t) }, t)))) : null,
     h('section', { class: 'card' }, h('h2', {}, 'Try these'), h('div', { class: 'row gap wrap' }, SUGGESTIONS.map((t) => h('a', { class: 'badge link', href: '#/search/' + encodeURIComponent(t) }, t)))),
     h('p', { class: 'muted small center' }, 'Tip: press “/” anywhere to jump to search.'));
