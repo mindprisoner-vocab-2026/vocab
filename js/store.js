@@ -8,7 +8,7 @@ export const notifyChange = () => bus.dispatchEvent(new Event('change'));
 /* ---------- settings ---------- */
 export const DEFAULT_SETTINGS = {
   accent: 'us', learnThreshold: 3, theme: 'auto', photoProxyUrl: '', aiProxyUrl: '',
-  reviewSchedules: [], notifications: false, dailyGoalWords: 5,
+  reviewSchedules: [], notifications: false, wotd: { on: false, time: '09:00' }, dailyGoalWords: 5,
 };
 let settingsCache = null;
 export async function getSettings() {
@@ -21,6 +21,15 @@ export async function saveSettings(patch) {
 }
 export const kvGet = async (key) => (await dbGet('kv', key))?.value;
 export const kvSet = (key, value) => dbPut('kv', { key, value });
+// Sentences the user met a word in (from Document). { s: sentence, w: the word as written }. Kept in the kv store, so backup/restore includes them.
+const ctxKey = (term) => 'ctx:' + String(term).toLowerCase().trim();
+export async function getContexts(term) { const v = await kvGet(ctxKey(term)); return Array.isArray(v) ? v : []; }
+export async function addContext(term, sentence, word) {
+  const s = String(sentence || '').replace(/\s+/g, ' ').trim().slice(0, 300); if (!s) return false;
+  const list = await getContexts(term); if (list.some((x) => x.s === s)) return false;
+  list.unshift({ s, w: String(word || term), at: Date.now() }); await kvSet(ctxKey(term), list.slice(0, 5)); return true;
+}
+export async function removeContext(term, sentence) { const list = (await getContexts(term)).filter((x) => x.s !== sentence); await kvSet(ctxKey(term), list); }
 
 /* ---------- words (cached dictionary entries) ---------- */
 export const getWord = (term) => dbGet('words', normalizeTerm(term));
