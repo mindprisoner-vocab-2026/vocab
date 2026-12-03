@@ -7,7 +7,7 @@ import { classifyTerm } from './phraseClassifier.js';
 import { fetchExamples } from './exampleService.js';
 import { translateToArabic, arabicForMeanings } from './translationService.js';
 import { getWord, saveWord } from '../js/store.js';
-import { normalizeTerm } from '../js/utils.js';
+import { normalizeTerm, rankMeanings } from '../js/utils.js';
 
 /* Provider contract: { name, lookup(term) -> {phonetic, audio:{us,uk}, meanings:[{pos,def_en,examples:[{en}],synonyms}]} | null }.
    Throw on network failure (so the chain tries the next provider); return null when the word is simply not found.
@@ -97,7 +97,7 @@ export async function lookupWord(rawTerm, { force = false } = {}) {
     if (failures === tried) throw new Error('Could not reach the dictionary services. Check your connection and try again.');
     throw new NotFoundError('No results found.');
   }
-  const entry = buildEntry(term, raw, await posP);
+  const entry = rankMeanings(buildEntry(term, raw, await posP));
   entry.cachedAt = Date.now(); await saveWord(entry);
   return { entry, fromCache: false, enrich: enrichEntry(entry) };
 }
