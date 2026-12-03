@@ -17,14 +17,25 @@ const providers = {
   },
 };
 export function registerTranslationProvider(id, provider) { providers[id] = provider; }
+// Whole-sentence English -> Arabic. Google first (far more reliable for sentences). The shared MyMemory memory is only trusted when it is very sure,
+// because it sometimes returns an unrelated sentence. A wrong translation is worse than none, so we return '' when unsure.
+async function googleToArabic(text) {
+  const j = await fetchJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=' + encodeURIComponent(text.slice(0, 500)), { timeout: 6000 });
+  return (j?.[0] || []).map((x) => x?.[0] || '').join('').normalize('NFKC').trim();
+}
 export async function translateToArabic(text) {
   text = String(text || '').trim(); if (!text) return '';
-  const key = 'tr:' + text.toLowerCase(); const cached = await kvGet(key); if (cached) return cached;
+  const key = 'tr2:' + text.toLowerCase(); const cached = await kvGet(key); if (cached) return cached;
   if (!isOnline()) return '';
-  try {
-    const out = await providers[SERVICE_CONFIG.translation].translate(text);
-    if (out) await kvSet(key, out); return out;
-  } catch { return ''; }
+  let out = '';
+  try { out = await googleToArabic(text); } catch { /* try the fallback */ }
+  if (!out || !/[\u0600-\u06FF]/.test(out)) {
+    out = '';
+    try { const url = 'https://api.mymemory.translated.net/get?langpair=en%7Car&q=' + encodeURIComponent(text.slice(0, 480)); const json = await fetchJson(url, { timeout: 5000 });
+      const t = json?.responseData?.translatedText; if (t && json.responseStatus === 200 && +json.responseData.match >= 0.9 && /[\u0600-\u06FF]/.test(t) && !/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(t)) out = t.normalize('NFKC').trim(); } catch { /* none */ }
+  }
+  if (out) await kvSet(key, out);
+  return out;
 }
 
 /* ---- Word-level English -> Arabic, per part of speech and sense. Keyless Google dictionary endpoint (gtx) gives Arabic words grouped by part of speech,
