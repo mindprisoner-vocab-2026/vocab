@@ -80,7 +80,19 @@ export function placeholderImage() { // quiet neutral placeholder: no word, no p
 export async function searchPhotos(term, opts = {}) {
   requireOnline('Finding new photos');
   const ids = SERVICE_CONFIG.photos.concat((await getSettings()).photoProxyUrl && !SERVICE_CONFIG.photos.includes('proxy') ? ['proxy'] : []);
-  let lastErr; const settled = await Promise.all(ids.map((id) => providers[id].search(term, opts).catch((e) => { lastErr = e; return []; })));
+  const q = opts.hint ? term + ' ' + opts.hint : term;
+  const r1 = await searchPhotosRaw(term, q, ids, opts);
+  if (opts.hint && r1.length < 3) { const r2 = await searchPhotosRaw(term, term, ids, opts).catch(() => []); return r1.concat(r2.filter((x) => !r1.some((y) => y.url === x.url))).slice(0, opts.limit || 12); }
+  return r1;
+}
+// Hint = up to 2 meaningful words from the meaning, e.g. bank -> "financial institution".
+const HSTOP = new Set('a an the of or and to in on at for with by from that which who whom whose is are be being been as it its this these those one any some something someone especially usually typically often used use using very more most than into over under about'.split(' '));
+export function meaningHint(term, def) {
+  const t = String(term || '').toLowerCase();
+  return String(def || '').toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z]+/).filter((w) => w.length > 3 && !HSTOP.has(w) && !t.includes(w)).slice(0, 2).join(' ');
+}
+async function searchPhotosRaw(term, query, ids, opts) {
+  let lastErr; const settled = await Promise.all(ids.map((id) => providers[id].search(query, opts).catch((e) => { lastErr = e; return []; })));
   const all = []; const seen = new Set();
   for (const c of settled.flat()) { if (!c.url || seen.has(c.url)) continue; seen.add(c.url); c.score = scorePhoto(term, c); if (c.score > -100) all.push(c); }
   if (!all.length && lastErr) throw new Error('The photo service is not responding. Please try again later.');
