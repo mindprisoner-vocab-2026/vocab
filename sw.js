@@ -1,11 +1,11 @@
 /* Service worker: offline app shell + runtime caching. Bump VERSION on each deploy (build.mjs does it). */
-const VERSION = 'vocab-mx7p8dyi';
+const VERSION = 'vocab-mx7pgmfz';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './css/styles.css', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   './js/app.js', './js/dom.js', './js/utils.js', './js/db.js', './js/store.js', './js/quizEngine.js',
   './js/pages/home.js', './js/pages/search.js', './js/pages/lists.js', './js/pages/scan.js', './js/pages/quiz.js', './js/pages/review.js', './js/pages/progress.js', './js/pages/settings.js',
   './services/config.js', './services/network.js', './services/phraseClassifier.js', './services/translationService.js', './services/dictionaryService.js', './services/speechService.js', './services/imageService.js', './services/aiImageService.js', './services/ocrService.js', './services/exampleService.js',
   './components/toast.js', './components/modal.js', './components/counterBar.js', './components/addToList.js', './components/wordCard.js', './components/quizRunner.js', './components/charts.js',
-  './services/lemma.js', './components/icons.js', './data/photoMap.js', './data/phrases.json', './data/distractors.json'];
+  './services/lemma.js', './services/features.js', './components/practice.js', './components/icons.js', './data/photoMap.js', './data/phrases.json', './data/distractors.json'];
 const OCR_HOSTS = ['cdn.jsdelivr.net', 'tessdata.projectnaptha.com', 'unpkg.com'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -21,4 +21,4 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.open(VERSION + '-ocr').then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok || res.type === 'opaque') c.put(req, res.clone()); return res; }))));
   }
 });
-self.addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil(self.clients.openWindow('./#/review')); });
+self.addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil(self.clients.openWindow('./' + (e.notification.data?.url || '#/review'))); });
