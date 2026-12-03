@@ -77,7 +77,7 @@ async function installErrorSurface() {
 }
 async function boot() {
   installErrorSurface();
-  await applyTheme(); mountCounterBar(document.getElementById('counter')); mountNetworkIndicator(); startScheduler();
+  await applyTheme(); mountCounterBar(document.getElementById('counter')); mountNetworkIndicator(); startScheduler(); import('../components/themePicker.js').then((m) => m.mountThemePicker(applyTheme)).catch(() => {});
   window.addEventListener('hashchange', route); route();
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { const i = document.getElementById('search-input'); if (i) { e.preventDefault(); i.focus(); } else location.hash = '#/'; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW registration failed', e));
