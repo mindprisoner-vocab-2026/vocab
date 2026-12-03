@@ -1,0 +1,151 @@
+import { h, ar, clear, spinner, notice } from '../js/dom.js';
+import { speak } from '../services/speechService.js';
+import { TYPE_LABELS } from '../services/phraseClassifier.js';
+import { fillArabic, saveEntry } from '../services/dictionaryService.js';
+import { findMainImage, searchPhotos, saveImageLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
+import { generateAiImage } from '../services/aiImageService.js';
+import { isOnline } from '../services/network.js';
+import { getSettings, saveSettings, getNote, saveNote, listsContaining, getState, setStatus, bus } from '../js/store.js';
+import { dbAll } from '../js/db.js';
+import { openAddToList } from './addToList.js';
+import { openModal } from './modal.js';
+import { toast } from './toast.js';
+
+export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
+  const root = h('article', { class: 'card word-card', 'aria-label': 'Word card: ' + entry.term });
+  let showAll = false; let accent = 'us'; let imgUrl = null; let translated = false;
+  getSettings().then((s) => { accent = s.accent; draw(); });
+
+  async function ensureImage() {
+    if (!entry.mainImage && isOnline() && !entry.imageTried) {
+      entry.imageTried = true;
+      try {
+        const found = await findMainImage(entry.term, (entry.meanings[0]?.pos || 'noun').toLowerCase());
+        if (found) { await saveImageLocally(entry.term, found.url, { credit: found.credit }); entry.mainImage = found; }
+      } catch { /* placeholder is shown */ }
+      await saveEntry(entry);
+    }
+    imgUrl = (await getMainImageUrl(entry)) || null; draw();
+  }
+
+  function listenButtons() {
+    const set = async (a) => { accent = a; await saveSettings({ accent: a }); speak(entry.term, a, entry.audio); draw(); };
+    return h('div', { class: 'row gap wrap', role: 'group', 'aria-label': 'Pronunciation' },
+      h('button', { class: 'btn primary', 'aria-label': 'Listen to pronunciation', onclick: () => { if (!speak(entry.term, accent, entry.audio)) toast('Speech is not supported in this browser.', 'error'); } }, '🔊 Listen'),
+      h('button', { class: 'btn pill', 'aria-pressed': accent === 'us', onclick: () => set('us') }, '🇺🇸 American'),
+      h('button', { class: 'btn pill', 'aria-pressed': accent === 'uk', onclick: () => set('uk') }, '🇬🇧 British'));
+  }
+
+  function meaningBlock(m, i) {
+    return h('section', { class: 'meaning', 'aria-label': 'Meaning ' + (i + 1) },
+      h('div', { class: 'meaning-head' }, h('h3', {}, 'Meaning ' + (i + 1)), h('span', { class: 'badge' }, m.pos), i > 0 ? h('span', { class: 'badge diff' }, 'Different meaning') : null),
+      m.short_ar ? h('div', { class: 'short-ar' }, ar(m.short_ar)) : h('div', { class: 'muted small' }, 'Arabic meaning not available yet.'),
+      h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English'), m.def_en),
+      m.def_ar ? h('p', { class: 'ar-def' }, h('span', { class: 'lbl' }, 'العربية'), ar(m.def_ar)) : null,
+      m.examples.length ? h('div', { class: 'examples' }, h('div', { class: 'lbl' }, 'Examples'), m.examples.map((ex) => h('div', { class: 'example' },
+        h('button', { class: 'icon-btn', 'aria-label': 'Listen to example', onclick: () => speak(ex.en, accent, {}) }, '🔊'),
+        h('div', {}, h('div', { class: 'ex-en' }, ex.en), ex.ar ? h('div', { class: 'ex-ar' }, ar(ex.ar)) : null)))) : h('p', { class: 'muted small' }, 'No example available for this meaning.'),
+      m.synonyms?.length ? h('p', { class: 'muted small' }, 'Similar: ' + m.synonyms.join(', ')) : null);
+  }
+
+  function draw() {
+    clear(root);
+    const common = entry.meanings.filter((m) => m.common); const rest = entry.meanings.filter((m) => !m.common);
+    const first = common[0] || entry.meanings[0];
+    const pos = [...new Set(entry.meanings.map((m) => m.pos))].slice(0, 4);
+    root.append(
+      h('header', { class: 'wc-head' }, h('div', {}, h('h2', { class: 'word-title' }, entry.term),
+        h('div', { class: 'row gap wrap' }, h('span', { class: 'badge type-' + entry.type }, TYPE_LABELS[entry.type] || 'Word'),
+          entry.type === 'word' ? pos.map((p) => h('span', { class: 'badge' }, p)) : null,
+          entry.phonetic ? h('span', { class: 'phonetic', 'aria-label': 'Phonetic transcription' }, entry.phonetic) : null)),
+        h('a', { class: 'btn small', href: '#/word/' + encodeURIComponent(entry.term) }, 'Open')),
+      listenButtons(),
+      h('figure', { class: 'hero-img' }, h('img', { src: imgUrl || placeholderImage(entry.term), alt: 'Picture for ' + entry.term, loading: 'lazy' }),
+        h('figcaption', { class: 'muted small' }, imgUrl && entry.mainImage ? 'Photo: ' + (entry.mainImage.credit || entry.mainImage.source || '') : (isOnline() ? 'No photo found for this word yet.' : 'Offline: photos need a connection.'))),
+      h('div', { class: 'row gap wrap' },
+        h('button', { class: 'btn', onclick: () => openGallery(entry, () => { imgUrl = null; ensureImage(); }) }, '📷 More Photos'),
+        h('button', { class: 'btn', onclick: () => openAi(entry, () => { imgUrl = null; ensureImage(); }) }, '✨ AI Image')),
+      first ? h('div', { class: 'summary' },
+        first.short_ar ? h('div', { class: 'short-ar big' }, ar(first.short_ar)) : null,
+        h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English Explanation'), first.def_en),
+        first.def_ar ? h('p', { class: 'ar-def' }, h('span', { class: 'lbl' }, 'الشرح العربي'), ar(first.def_ar)) : null) : null,
+      entry.arabicPending && isOnline() ? h('p', { class: 'muted small' }, 'Arabic translation is loading or temporarily unavailable.') : null,
+      common.map((m, i) => meaningBlock(m, i)),
+      showAll ? rest.map((m, i) => meaningBlock(m, common.length + i)) : null,
+      rest.length ? h('button', { class: 'btn wide', 'aria-expanded': showAll, onclick: async () => {
+        showAll = !showAll; draw();
+        if (showAll && isOnline() && rest.some((m) => !m.def_ar)) { await fillArabic(entry); await saveEntry(entry); draw(); }
+      } }, showAll ? 'Hide extra meanings' : `Show all dictionary meanings (${rest.length} more)`) : null,
+      h('div', { class: 'actions-row' }, actionsBlock()),
+      noteBlock());
+  }
+
+  const statusHost = h('span', { class: 'row gap' });
+  async function refreshStatus() {
+    clear(statusHost); const inLists = await listsContaining(entry.term); if (!inLists.length) return;
+    const st = await getState(entry.term); const learned = st?.status === 'learned';
+    statusHost.append(h('button', { class: 'btn pill status ' + (learned ? 'learned' : 'learning'), 'aria-label': 'Change status. Currently ' + (learned ? 'Learned' : 'Learning'),
+      onclick: async () => { await setStatus(entry.term, learned ? 'learning' : 'learned'); } }, learned ? '🟢 Learned' : '🟡 Learning'));
+  }
+  const onBus = () => { if (root.isConnected) refreshStatus(); else bus.removeEventListener('change', onBus); };
+  bus.addEventListener('change', onBus);
+
+  function actionsBlock() {
+    refreshStatus();
+    return [h('button', { class: 'btn primary', onclick: () => openAddToList([entry.term]) }, '⭐ Add to List'),
+      h('a', { class: 'btn', href: '#/quiz?term=' + encodeURIComponent(entry.term) }, '🧠 Quiz this word'), statusHost];
+  }
+  function noteBlock() {
+    const ta = h('textarea', { class: 'input', rows: 3, placeholder: 'Write a personal note (optional)…', 'aria-label': 'My Notes for ' + entry.term });
+    const wrap = h('details', { class: 'notes' }, h('summary', {}, '📝 My Notes'), ta);
+    getNote(entry.term).then((t) => { ta.value = t; if (t) wrap.open = true; });
+    let timer; ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => saveNote(entry.term, ta.value), 400); });
+    ta.addEventListener('blur', () => saveNote(entry.term, ta.value));
+    return wrap;
+  }
+  draw(); ensureImage();
+  if (enrich) enrich.then(() => { if (root.isConnected) draw(); });
+  else if (entry.arabicPending && isOnline() && !translated) { translated = true; fillArabic(entry).then(async () => { await saveEntry(entry); if (root.isConnected) draw(); }); }
+  return root;
+}
+
+async function openGallery(entry, onChanged) {
+  const body = h('div', {}); const grid = h('div', { class: 'gallery' });
+  const status = h('div', {});
+  body.append(status, grid, h('h3', {}, 'Saved photos'), savedHost());
+  function savedHost() { const el = h('div', { class: 'gallery', id: 'saved-gal' }); loadSaved(el); return el; }
+  async function loadSaved(el) {
+    const rows = (await dbAll('images')).filter((r) => r.term === entry.term && r.blob); clear(el);
+    if (!rows.length) el.append(h('p', { class: 'muted' }, 'No saved photos yet.'));
+    for (const r of rows) el.append(h('img', { src: URL.createObjectURL(r.blob), alt: 'Saved photo of ' + entry.term, class: 'thumb' }));
+  }
+  openModal({ title: 'More Photos: ' + entry.term, body });
+  if (!isOnline()) { status.append(notice('Finding new photos needs an internet connection. Your saved photos are still available below.', 'warn')); return; }
+  status.append(spinner('Finding photos...'));
+  try {
+    const photos = await searchPhotos(entry.term, { limit: 12 }); clear(status);
+    if (!photos.length) { status.append(notice('No results found.')); return; }
+    status.append(h('p', { class: 'muted small' }, 'Tap a photo to save it and use it as the main picture.'));
+    for (const p of photos) grid.append(h('button', { class: 'thumb-btn', 'aria-label': 'Use this photo (by ' + p.credit + ')', onclick: async () => {
+      try { await saveImageLocally(entry.term, p.url, { credit: p.credit }); entry.mainImage = { url: p.url, credit: p.credit, source: p.source }; await saveEntry(entry); toast('Saved and set as main photo.', 'success'); loadSaved(document.getElementById('saved-gal')); onChanged(); }
+      catch { toast('Could not save that photo.', 'error'); } } }, h('img', { src: p.thumb, alt: 'Photo for ' + entry.term, loading: 'lazy' })));
+  } catch (e) { clear(status); status.append(notice(e.message, 'error')); }
+}
+
+async function openAi(entry, onChanged) {
+  const body = h('div', {}); const out = h('div', {});
+  const sel = h('select', { class: 'input', 'aria-label': 'Which meaning to illustrate' }, entry.meanings.slice(0, 5).map((m, i) => h('option', { value: i }, `Meaning ${i + 1}: ${m.def_en.slice(0, 60)}`)));
+  body.append(h('p', { class: 'muted' }, 'Create an AI picture for this word. Optional feature.'), sel,
+    h('button', { class: 'btn primary wide', onclick: async () => {
+      clear(out); out.append(spinner('Generating AI image...'));
+      const m = entry.meanings[+sel.value];
+      let r;
+      try { r = await generateAiImage(`A clear, simple illustration that explains the English word "${entry.term}" (${m.def_en})`); }
+      catch (e) { r = { ok: false, message: e.message }; }
+      clear(out);
+      if (!r.ok) { out.append(notice(r.message, 'warn')); return; }
+      out.append(h('img', { src: r.image, alt: 'AI image for ' + entry.term, class: 'ai-result' }),
+        h('button', { class: 'btn', onclick: async () => { try { await saveImageLocally(entry.term, r.image, { ai: true, credit: 'AI generated' }); entry.mainImage = { url: r.image, credit: 'AI generated', source: 'ai' }; await saveEntry(entry); toast('Saved as main picture.', 'success'); onChanged(); } catch { toast('Could not save the image.', 'error'); } } }, 'Use as main picture'));
+    } }, '✨ Generate'), out);
+  openModal({ title: 'AI Image: ' + entry.term, body });
+}
