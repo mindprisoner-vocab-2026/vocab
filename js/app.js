@@ -1,3 +1,5 @@
+import { icon } from '../components/icons.js';
+document.querySelectorAll('i[data-i]').forEach((el) => el.replaceWith(icon(el.dataset.i)));
 import { h, clear, spinner, notice } from './dom.js';
 import { mountCounterBar } from '../components/counterBar.js';
 import { getSettings, saveSettings, termsOfLists, bus } from './store.js';
@@ -38,7 +40,7 @@ export async function applyTheme() { const { theme } = await getSettings(); docu
 
 function mountNetworkIndicator() {
   const el = document.getElementById('net-status'); const banner = document.getElementById('offline-banner');
-  const set = (on) => { el.textContent = on ? '● Online' : '● Offline'; el.className = 'net ' + (on ? 'on' : 'off'); el.setAttribute('aria-label', on ? 'Online' : 'Offline'); banner.hidden = on; if (on) backfill(); };
+  const set = (on) => { el.textContent = on ? 'Online' : 'Offline'; el.className = 'net ' + (on ? 'on' : 'off'); el.setAttribute('aria-label', on ? 'Online' : 'Offline'); banner.hidden = on; if (on) backfill(); };
   onNetworkChange(set); set(isOnline());
 }
 // Download details for list words that were added while offline.
@@ -61,10 +63,10 @@ function startScheduler() {
 }
 async function showReminder(sc, notify) {
   const { dueCounts } = await import('./store.js'); const c = await dueCounts(sc.listIds && sc.listIds.length ? sc.listIds : null);
-  const msg = c.due ? `🔔 ${c.due} word${c.due === 1 ? '' : 's'} due today` + (c.fresh ? ` · ${c.fresh} new` : '') : (c.fresh ? `🔔 Nothing due. ${c.fresh} new words to learn` : "🔔 It's time for your vocabulary review!");
+  const msg = c.due ? `${c.due} word${c.due === 1 ? '' : 's'} due today` + (c.fresh ? ` · ${c.fresh} new` : '') : (c.fresh ? `Nothing due. ${c.fresh} new words to learn` : "It's time for your vocabulary review!");
   const host = document.getElementById('reminder'); clear(host); host.hidden = false;
-  host.append(h('span', {}, msg), h('a', { class: 'btn primary small', href: '#/review?auto=' + sc.id, onclick: () => (host.hidden = true) }, 'Start'), h('button', { class: 'icon-btn', 'aria-label': 'Dismiss reminder', onclick: () => (host.hidden = true) }, '✕'));
-  if (notify && 'Notification' in window && Notification.permission === 'granted') try { new Notification('Vocabulary review', { body: msg.replace('🔔 ', '') }); } catch { /* ignore */ }
+  host.append(h('span', {}, msg), h('a', { class: 'btn primary small', href: '#/review?auto=' + sc.id, onclick: () => (host.hidden = true) }, 'Start'), h('button', { class: 'icon-btn', 'aria-label': 'Dismiss reminder', onclick: () => (host.hidden = true) }, icon('x')));
+  if (notify && 'Notification' in window && Notification.permission === 'granted') try { new Notification('Vocabulary review', { body: msg }); } catch { /* ignore */ }
 }
 // Never fail silently: surface unexpected errors in a visible toast.
 async function installErrorSurface() {
