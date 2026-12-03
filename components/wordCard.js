@@ -46,10 +46,11 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
   }
 
   function meaningBlock(m, i) {
+    const isFirst = m === (entry.meanings.find((x) => x.common) || entry.meanings[0]); // its Arabic + English are already in the summary above
     return h('section', { class: 'meaning', 'aria-label': 'Meaning ' + (i + 1) },
       h('div', { class: 'meaning-head' }, h('h3', {}, 'Meaning ' + (i + 1)), h('span', { class: 'badge' }, m.pos), i > 0 ? h('span', { class: 'badge diff' }, 'Different meaning') : null),
-      m.short_ar ? h('div', { class: 'short-ar' }, ar(m.short_ar)) : h('div', { class: 'muted small' }, entry.arV === 2 ? 'No reliable Arabic for this meaning.' : 'Arabic meaning not available yet.'),
-      h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English'), m.def_en),
+      isFirst ? null : (m.short_ar ? h('div', { class: 'short-ar' }, ar(m.short_ar)) : h('div', { class: 'muted small' }, entry.arV === 2 ? 'No reliable Arabic for this meaning.' : 'Arabic meaning not available yet.')),
+      isFirst ? null : h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English'), m.def_en),
       m.def_ar ? h('p', { class: 'ar-def' }, h('span', { class: 'lbl' }, 'العربية'), ar(m.def_ar)) : null,
       m.examples.length ? h('div', { class: 'examples' }, h('div', { class: 'lbl' }, 'Examples'), m.examples.map((ex) => h('div', { class: 'example' },
         h('button', { class: 'icon-btn', 'aria-label': 'Listen to example', onclick: () => speak(ex.en, accent, {}) }, icon('volume')),
@@ -77,7 +78,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
       first ? h('div', { class: 'summary' },
         first.short_ar ? h('div', { class: 'short-ar big' }, ar(first.short_ar)) : null,
         h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English Explanation'), first.def_en),
-        first.def_ar ? h('p', { class: 'ar-def' }, h('span', { class: 'lbl' }, 'الشرح العربي'), ar(first.def_ar)) : null) : null,
+        null) : null,
       entry.arabicPending && isOnline() ? h('p', { class: 'muted small' }, 'Arabic translation is loading or temporarily unavailable.') : null,
       common.map((m, i) => meaningBlock(m, i)),
       showAll ? rest.map((m, i) => meaningBlock(m, common.length + i)) : null,
