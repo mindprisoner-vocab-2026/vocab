@@ -9,7 +9,7 @@ import { normalizeTerm } from '../utils.js';
 import { translateToArabic } from '../../services/translationService.js';
 import { lemmaCandidates } from '../../services/lemma.js';
 import { speak, speakSequence } from '../../services/speechService.js';
-import { getSettings } from '../store.js';
+import { getSettings, addContext } from '../store.js';
 
 const STOP = new Set(['the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'is', 'it', 'on', 'at', 'for', 'be', 'as', 'by']);
 export async function render(host) {
@@ -34,19 +34,30 @@ export async function render(host) {
     textHost.addEventListener('pointerdown', (e) => { const t = e.target.closest('.tok'); if (t && !readMode && e.pointerType === 'mouse') { dragMode = !selected.has(t.dataset.w); dragTok = t; dragMoved = false; toggle(t, dragMode); e.preventDefault(); } });
     textHost.addEventListener('pointerover', (e) => { const t = e.target.closest('.tok'); if (t && dragMode !== null) { if (t !== dragTok) dragMoved = true; toggle(t, dragMode); } });
     window.addEventListener('pointerup', () => { if (dragTok && !dragMoved && textHost.isConnected) openSheet(dragTok.dataset.w, toggle, dragTok); dragTok = null; setTimeout(() => (dragMode = null), 0); });
+  // The sentence a tapped word sits in (paragraph = consecutive non-empty lines).
+  function sentenceFor(tok) {
+    const line = tok.parentElement; const lines = [...textHost.children]; let a = lines.indexOf(line); if (a < 0) return '';
+    let b = a; while (a > 0 && lines[a - 1].textContent.trim()) a--; while (b < lines.length - 1 && lines[b + 1].textContent.trim()) b++;
+    let text = '', pos = 0;
+    for (let i = a; i <= b; i++) { if (i === lines.indexOf(line)) { let off = 0; for (const n of line.childNodes) { if (n === tok) break; off += n.textContent.length; } pos = text.length + off; } text += lines[i].textContent + ' '; }
+    const re = /[^.!?\u061f\u2026]+(?:[.!?\u061f\u2026]+["'\u201d\u2019)\]]*|$)/g; let m;
+    while ((m = re.exec(text))) { if (pos >= m.index && pos < m.index + m[0].length) return m[0].replace(/\s+/g, ' ').trim(); if (m[0].length === 0) re.lastIndex++; }
+    return '';
+  }
   // Read mode (pasted text): tapping a word only pronounces it and shows its translation. Nothing is selected.
   async function readWord(tok) {
-    const w = tok.dataset.w; activeTok?.classList.remove('active'); activeTok = tok; tok.classList.add('active');
+    const w = tok.dataset.w; const sentence = sentenceFor(tok); let baseTerm = w; activeTok?.classList.remove('active'); activeTok = tok; tok.classList.add('active');
     if (!speak(w, accentNow, {})) toast('Pronunciation is not available on this device.', 'info');
     clear(sheet); sheet.hidden = false; const info = h('div', { class: 'sheet-info' }, spinner('Translating…'));
-    sheet.append(h('div', { class: 'row between' }, h('strong', { class: 'sheet-word' }, w), h('div', { class: 'row' }, h('button', { class: 'icon-btn', 'aria-label': 'Listen again to ' + w, onclick: () => speak(w, accentNow, {}) }, icon('volume')), h('button', { class: 'icon-btn', 'aria-label': 'Add ' + w + ' to a list', onclick: () => openAddToList([w], { onDone: () => { if (isOnline()) lookupWord(w).catch(() => {}); } }) }, icon('plus')), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => { closeSheet(); activeTok?.classList.remove('active'); } }, icon('x')))), info);
+    sheet.append(h('div', { class: 'row between' }, h('strong', { class: 'sheet-word' }, w), h('div', { class: 'row' }, h('button', { class: 'icon-btn', 'aria-label': 'Listen again to ' + w, onclick: () => speak(w, accentNow, {}) }, icon('volume')), h('button', { class: 'icon-btn', 'aria-label': 'Add ' + w + ' to a list', onclick: () => openAddToList([baseTerm], { onDone: async () => { if (sentence) { await addContext(baseTerm, sentence, w); toast('Saved with its sentence.', 'success'); } if (isOnline()) lookupWord(baseTerm).catch(() => {}); } }) }, icon('plus')), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => { closeSheet(); activeTok?.classList.remove('active'); } }, icon('x')))), info);
     if (!isOnline()) { clear(info); info.append(h('span', { class: 'muted small' }, 'Translation needs an internet connection.')); return; }
-    let r = null; for (const c of [w, ...lemmaCandidates(w)]) { try { r = await lookupWord(c); if (r) break; } catch { /* try next */ } }
+    let r = null; for (const c of [...lemmaCandidates(w), w]) { try { r = await lookupWord(c); if (r) break; } catch { /* try next */ } }
     if (activeTok !== tok) return; clear(info);
-    const e = r && (r.entry || r); const ms = e?.meanings || [];
+    const e = r && (r.entry || r); const ms = e?.meanings || []; if (e?.term) baseTerm = e.term;
     if (!ms.length) { info.append(h('span', { class: 'muted' }, 'No translation found for this word.')); return; }
     let wordAr = ''; if (!ms.some((m) => m.short_ar)) { try { wordAr = await translateToArabic(e.term || w); } catch { /* none */ } if (activeTok !== tok) return; }
     if (wordAr) info.append(h('div', { class: 'short-ar ar', dir: 'rtl', lang: 'ar' }, wordAr));
+    if (sentence) info.append(h('div', { class: 'muted small ctx-line' }, h('span', { class: 'lbl' }, 'Sentence (saved with the word)'), sentence));
     if (e.term && e.term !== w) info.append(h('div', { class: 'muted small' }, 'Base form: ' + e.term));
     for (const m of ms.slice(0, 3)) {
       info.append(h('div', { class: 'read-sense' }, h('span', { class: 'badge' }, m.pos || ''), m.short_ar ? h('span', { class: 'short-ar ar', dir: 'rtl', lang: 'ar' }, m.short_ar) : null, h('div', { class: 'muted small' }, m.def_en || '')));
@@ -150,4 +161,4 @@ export async function render(host) {
     !isOnline() ? notice('Text recognition needs to download its engine once. Connect to the internet first, or paste text below.', 'warn') : null, status, preview, modeBar, tools, chips, textHost, sentOut, sentBar, sheet);
   const runPaste = () => { if (!paste.value.trim()) { clear(status); status.append(notice('Paste or type some text first.', 'warn')); paste.focus(); return; } load(paste.value); textHost.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   paste.addEventListener('paste', () => setTimeout(() => { if (paste.value.trim()) load(paste.value); }, 50));
-}
+      }
