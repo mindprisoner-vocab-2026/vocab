@@ -51,6 +51,7 @@ async function backfill() {
 // Daily review reminders (in-app banner; optional system notification).
 function startScheduler() {
   const check = async () => {
+    import('../services/features.js').then((f) => f.maybeFireWotd((t, body) => { const host = document.getElementById('reminder'); clear(host); host.hidden = false; host.append(h('span', {}, 'Word of the day: ' + t + ' · ' + body), h('a', { class: 'btn primary small', href: '#/word/' + encodeURIComponent(t), onclick: () => (host.hidden = true) }, 'Open'), h('button', { class: 'icon-btn', 'aria-label': 'Dismiss', onclick: () => (host.hidden = true) }, '×')); })).catch(() => {});
     const s = await getSettings(); const now = new Date(); const today = todayKey(now);
     for (const sc of s.reviewSchedules) {
       const [hh, mm] = sc.time.split(':').map(Number); const due = new Date(now); due.setHours(hh, mm, 0, 0);
