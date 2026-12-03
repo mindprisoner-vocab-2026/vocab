@@ -33,6 +33,7 @@ export const isArabic = (s) => /[\u0600-\u06FF]/.test(String(s || ''));
 const stripTashkeel = (s) => String(s || '').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').trim();
 function cleanGloss(g) {
   g = String(g || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase().replace(/^(to|a|an|the)\s+/, '');
+  if (/\b(ejaculat|semen|sperm|penis|vagina|sex|nude|vulgar|slang)/.test(g)) return '';
   return /^[a-z][a-z' -]{1,27}$/.test(g) && g.split(' ').length <= 3 ? g : '';
 }
 const arProviders = {
@@ -56,6 +57,12 @@ const arProviders = {
   }, needsCheck: true },
 };
 export function registerArabicProvider(id, p) { arProviders[id] = p; }
+const freqCache = new Map();
+async function wordFreq(w) { // occurrences per million words (Datamuse); null if unknown
+  if (w.includes(' ')) return null; if (freqCache.has(w)) return freqCache.get(w);
+  let f = null; try { const j = await fetchJson('https://api.datamuse.com/words?max=1&md=f&sp=' + encodeURIComponent(w), { timeout: 3000 }); if (j[0]?.word === w) { const t = (j[0].tags || []).find((x) => x.startsWith('f:')); f = t ? parseFloat(t.slice(2)) : 0; } } catch { /* no bonus */ }
+  freqCache.set(w, f); return f;
+}
 async function isRealWord(w) { if (w.includes(' ')) return true; try { const j = await fetchJson('https://api.datamuse.com/words?max=1&sp=' + encodeURIComponent(w), { timeout: 3000 }); return j[0]?.word === w; } catch { return true; } }
 
 // -> { arabic, words: [english candidates, best first] }. Throws OfflineError / NotFoundError with a clear message.
@@ -69,6 +76,7 @@ export async function translateToEnglish(arabicText) {
   if (results.every(([, c]) => c === null)) throw new Error('The Arabic translation service is not responding. Please try again in a moment.');
   const lists = results.map(([, c]) => c || []); const score = new Map();
   lists.forEach((l, li) => l.forEach((w, i) => score.set(w, (score.get(w) || 0) + (10 - i) + (li === 0 ? 3 : 0))));
+  await Promise.all([...score.keys()].map(async (w) => { const f = await wordFreq(w); if (f !== null) score.set(w, score.get(w) + 4 * Math.log10(f + 0.1) + 4); }));
   const words = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([w]) => w).slice(0, 6);
   if (!words.length) throw new NotFoundError('Could not find an English word for “' + text + '”. Check the spelling or try the base form of the word.');
   await kvSet(key, words); return { arabic: text, words };
