@@ -41,7 +41,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
   function meaningBlock(m, i) {
     return h('section', { class: 'meaning', 'aria-label': 'Meaning ' + (i + 1) },
       h('div', { class: 'meaning-head' }, h('h3', {}, 'Meaning ' + (i + 1)), h('span', { class: 'badge' }, m.pos), i > 0 ? h('span', { class: 'badge diff' }, 'Different meaning') : null),
-      m.short_ar ? h('div', { class: 'short-ar' }, ar(m.short_ar)) : h('div', { class: 'muted small' }, 'Arabic meaning not available yet.'),
+      m.short_ar ? h('div', { class: 'short-ar' }, ar(m.short_ar)) : h('div', { class: 'muted small' }, entry.arV === 2 ? 'No reliable Arabic for this meaning.' : 'Arabic meaning not available yet.'),
       h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English'), m.def_en),
       m.def_ar ? h('p', { class: 'ar-def' }, h('span', { class: 'lbl' }, 'العربية'), ar(m.def_ar)) : null,
       m.examples.length ? h('div', { class: 'examples' }, h('div', { class: 'lbl' }, 'Examples'), m.examples.map((ex) => h('div', { class: 'example' },
@@ -107,7 +107,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
   }
   draw(); ensureImage();
   if (enrich) enrich.then(() => { if (root.isConnected) draw(); });
-  else if (entry.arabicPending && isOnline() && !translated) { translated = true; fillArabic(entry).then(async () => { await saveEntry(entry); if (root.isConnected) draw(); }); }
+  else if ((entry.arabicPending || entry.arV !== 2) && isOnline() && !translated) { translated = true; fillArabic(entry).then(async () => { await saveEntry(entry); if (root.isConnected) draw(); }); }
   return root;
 }
 
