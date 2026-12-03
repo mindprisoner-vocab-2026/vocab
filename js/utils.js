@@ -30,3 +30,14 @@ export function downloadText(filename, text, type = 'application/json') {
   setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 500);
 }
 export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+// Put the everyday meaning first and push rare, dialect or archaic senses down.
+const WEAK_SENSE = /eye dialect|archaic|obsolete|dialect|nonstandard|non-standard|rare\b|misspelling|alternative (form|spelling)|abbreviation of|initialism|proscribed|\bdated\b|slang|vulgar|colloquial|informal|pronunciation spelling/i;
+export function rankMeanings(entry) {
+  if (!entry || !Array.isArray(entry.meanings) || entry.meanings.length < 2) return entry;
+  const score = (m) => (m.common ? 0 : 2) + (WEAK_SENSE.test(m.def_en || '') ? 4 : 0) + (m.examples?.length ? 0 : 1);
+  entry.meanings.forEach((m) => { if (m.common && WEAK_SENSE.test(m.def_en || '')) m.common = false; });
+  entry.meanings = entry.meanings.map((m, i) => [m, i]).sort((a, b) => score(a[0]) - score(b[0]) || a[1] - b[1]).map((x) => x[0]);
+  if (!entry.meanings.some((m) => m.common)) entry.meanings[0].common = true;
+  return entry;
+}
