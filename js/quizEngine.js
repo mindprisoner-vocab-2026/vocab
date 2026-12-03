@@ -1,5 +1,5 @@
 // Builds quiz / review questions from cached word entries. Pure logic, no DOM.
-import { getWord, getState } from './store.js';
+import { getWord, getState, getContexts } from './store.js';
 import { getMainImageUrl, getDistractorImages } from '../services/imageService.js';
 import { shuffle, sample, escapeRegExp } from './utils.js';
 
@@ -17,7 +17,11 @@ const stemRe = (term) => {
 };
 
 export async function buildQuestions({ terms, count = 10, kinds = QUIZ_KINDS, oneEach = false, hasAudio = true }) {
-  const entries = (await Promise.all(terms.map((t) => getWord(t)))).filter(Boolean);
+  const entries = (await Promise.all(terms.map(async (t) => {
+    const e = await getWord(t); if (!e) return e; const ctx = await getContexts(e.term); if (!ctx.length) return e;
+    const mine = ctx.map((c) => ({ en: c.s, ar: '', mine: true, hit: c.w })); // the user's own sentences, used for fill-in-the-blank
+    return { ...e, meanings: e.meanings.map((m) => ({ ...m, examples: [...mine, ...(m.examples || [])] })) };
+  }))).filter(Boolean);
   if (!entries.length) return [];
   const dp = await pool();
   const imgMap = new Map(); for (const e of entries) { const u = await getMainImageUrl(e); if (u) imgMap.set(e.term, u); }
@@ -33,8 +37,9 @@ export async function buildQuestions({ terms, count = 10, kinds = QUIZ_KINDS, on
     meaning: (e, m) => ({ prompt: `What does “${e.term}” mean?`, speak: e.term, options: mkOptions({ text: cut(m.def_en) }, wrongDefs(e, m.def_en)), answerText: m.def_en }),
     word: (e, m) => ({ prompt: 'Which word or phrase matches this meaning?', sentence: m.def_en, options: mkOptions({ text: e.term }, wrongWords(e)), answerText: e.term }),
     cloze: (e, m) => {
-      const re = stemRe(e.term); const ex = m.examples.find((x) => re.test(x.en)); if (!ex) return null;
-      return { prompt: 'Complete the sentence:', sentence: ex.en.replace(re, '_____'), options: mkOptions({ text: e.term }, wrongWords(e)), answerText: e.term, reveal: ex.en };
+      const re0 = stemRe(e.term); const ex = m.examples.find((x) => x.mine || re0.test(x.en)); if (!ex) return null;
+      const re = ex.mine ? new RegExp('\\b' + escapeRegExp(ex.hit) + '\\b', 'i') : re0; if (ex.mine && !re.test(ex.en)) return null;
+      return { prompt: ex.mine ? 'Complete the sentence (from your own text):' : 'Complete the sentence:', sentence: ex.en.replace(re, '_____'), options: mkOptions({ text: e.term }, wrongWords(e)), answerText: e.term, reveal: ex.en };
     },
     translation: (e, m) => {
       if (!m.short_ar) return null;
@@ -44,7 +49,7 @@ export async function buildQuestions({ terms, count = 10, kinds = QUIZ_KINDS, on
     },
     listen: (e) => (hasAudio ? { prompt: 'Listen and choose the word you hear:', audio: e.term, options: mkOptions({ text: e.term }, wrongWords(e)), answerText: e.term } : null),
     context: (e, m) => {
-      const ex = m.examples[0]; if (!ex) return null; const re = stemRe(e.term);
+      const ex = m.examples.find((x) => !x.mine); if (!ex) return null; const re = stemRe(e.term);
       return { prompt: `What does “${e.term}” mean in this sentence?`, sentence: ex.en.replace(re, (x) => `«${x}»`), options: mkOptions({ text: cut(m.def_en) }, [...e.meanings.filter((o) => o !== m).slice(0, 2).map((o) => ({ text: cut(o.def_en) })), ...wrongDefs(e, m.def_en)].slice(0, 3)), answerText: m.def_en };
     },
     picture: (e) => {
