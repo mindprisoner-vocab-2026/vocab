@@ -4,6 +4,7 @@ import { fetchJson, SERVICE_CONFIG } from './config.js';
 import { requireOnline } from './network.js';
 import { getSettings, kvGet } from '../js/store.js';
 import { dbGet, dbPut } from '../js/db.js';
+import { PHOTO_MAP } from '../data/photoMap.js';
 
 const IMG_RE = /\.(jpe?g|png)(\?|$)/i;
 const stripTags = (x) => String(x || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ');
@@ -87,15 +88,17 @@ export async function searchPhotos(term, opts = {}) {
   const good = all.filter((c) => c.score >= 30).sort((a, b) => b.score - a.score);
   return (good.length ? good : all).slice(0, opts.limit || 12);
 }
-export async function findMainImage(term, firstPos = 'noun') {
-  requireOnline('Finding a photo');
-  if (firstPos !== 'noun') return null; // automatic photos only for nouns (verbs/adjectives/phrases give unrelated pictures); the user can still pick from More Photos
-  const wiki = await providers.wikimedia.main?.(term, firstPos);
-  if (wiki) return { url: wiki.url, credit: wiki.credit, source: wiki.source };
-  const found = (await searchPhotos(term, { limit: 6 }).catch(() => [])).filter((c) => c.score >= 30);
-  return found[0] ? { url: found[0].url, credit: found[0].credit, source: found[0].source } : null;
+const baseForms = (t) => { const w = t.toLowerCase().trim(); const o = [w]; if (/ies$/.test(w)) o.push(w.slice(0, -3) + 'y'); if (/(ses|xes|ches|shes)$/.test(w)) o.push(w.slice(0, -2)); if (/s$/.test(w)) o.push(w.slice(0, -1)); return o; };
+export function curatedPhoto(term) {
+  for (const f of baseForms(term)) { const file = PHOTO_MAP[f]; if (file) return { url: 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(file) + '?width=600', credit: 'Wikimedia Commons: ' + decodeURIComponent(file).replace(/_/g, ' ').slice(0, 60), source: 'Wikimedia Commons (curated)' }; }
+  return null;
 }
-export async function wikipediaPhoto(term) { return providers.wikimedia.main?.(term, 'noun'); }
+// Strict: only a verified photo from the curated map. Otherwise null (neutral placeholder + More Photos).
+export async function findMainImage(term, firstPos = 'noun') {
+  const cur = curatedPhoto(term); if (cur) return cur;
+  return null; // not in the verified map: neutral placeholder, the user can pick from More Photos
+}
+export async function wikipediaPhoto(term) { return null; }
 
 /* ---- local image store (offline) ---- */
 export async function saveImageLocally(term, remoteUrl, meta = {}) {
