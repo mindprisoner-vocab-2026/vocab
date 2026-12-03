@@ -18,7 +18,7 @@ export async function recordedAudio(word) {
   if (audioCache.has(w)) return audioCache.get(w);
   let out = null;
   try {
-    const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w)); if (r.ok) {
+    const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 6000); let r; try { r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w), { signal: ac.signal }); } finally { clearTimeout(tm); } if (r.ok) {
       const j = await r.json(); const urls = j.flatMap((e) => (e.phonetics || []).map((p) => p.audio)).filter(Boolean).map((u) => (u.startsWith('//') ? 'https:' + u : u));
       out = { us: urls.find((u) => /-us\b|-us\./i.test(u)) || '', uk: urls.find((u) => /-uk\b|-uk\./i.test(u)) || '', any: urls[0] || '' };
       if (!out.us && !out.uk && !out.any) out = null;
