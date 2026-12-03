@@ -17,12 +17,14 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
   getSettings().then((s) => { accent = s.accent; draw(); });
 
   async function ensureImage() {
-    if (!entry.mainImage && isOnline() && !entry.imageTried) {
-      entry.imageTried = true;
+    const stale = entry.mainImage && !entry.mainImage.chosen && entry.mainImage.v !== 2; // picked by the older, less accurate search
+    if ((!entry.mainImage || stale) && isOnline() && entry.imageV !== 2) {
+      entry.imageV = 2;
       try {
         const found = await findMainImage(entry.term, (entry.meanings[0]?.pos || 'noun').toLowerCase());
-        if (found) { await saveImageLocally(entry.term, found.url, { credit: found.credit }); entry.mainImage = found; }
-      } catch { /* placeholder is shown */ }
+        if (found) { found.v = 2; try { await saveImageLocally(entry.term, found.url, { credit: found.credit }); } catch { /* still usable online */ } entry.mainImage = found; }
+        else if (stale) entry.mainImage = null;
+      } catch { /* keep what we have; placeholder is shown if nothing */ }
       await saveEntry(entry);
     }
     imgUrl = (await getMainImageUrl(entry)) || null; draw();
@@ -60,7 +62,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
           entry.phonetic ? h('span', { class: 'phonetic', 'aria-label': 'Phonetic transcription' }, entry.phonetic) : null)),
         h('a', { class: 'btn small', href: '#/word/' + encodeURIComponent(entry.term) }, 'Open')),
       listenButtons(),
-      h('figure', { class: 'hero-img' }, h('img', { src: imgUrl || placeholderImage(entry.term), alt: 'Picture for ' + entry.term, loading: 'lazy' }),
+      h('figure', { class: 'hero-img' }, h('img', { src: imgUrl || placeholderImage(entry.term), alt: 'Picture for ' + entry.term, class: imgUrl ? 'zoomable' : '', title: imgUrl ? 'Tap to enlarge' : '', onclick: imgUrl ? () => openLightbox(imgUrl, entry.term, entry.mainImage?.credit) : null }),
         h('figcaption', { class: 'muted small' }, imgUrl && entry.mainImage ? 'Photo: ' + (entry.mainImage.credit || entry.mainImage.source || '') : (isOnline() ? 'No photo found for this word yet.' : 'Offline: photos need a connection.'))),
       h('div', { class: 'row gap wrap' },
         h('button', { class: 'btn', onclick: () => openGallery(entry, () => { imgUrl = null; ensureImage(); }) }, '📷 More Photos'),
@@ -117,7 +119,7 @@ async function openGallery(entry, onChanged) {
   async function loadSaved(el) {
     const rows = (await dbAll('images')).filter((r) => r.term === entry.term && r.blob); clear(el);
     if (!rows.length) el.append(h('p', { class: 'muted' }, 'No saved photos yet.'));
-    for (const r of rows) el.append(h('img', { src: URL.createObjectURL(r.blob), alt: 'Saved photo of ' + entry.term, class: 'thumb' }));
+    for (const r of rows) el.append(h('button', { class: 'thumb-btn', 'aria-label': 'Use this saved photo as the main picture', onclick: async () => { entry.mainImage = { url: r.url, credit: r.credit || '', source: 'saved', chosen: true, v: 2 }; await saveEntry(entry); toast('Set as main photo.', 'success'); onChanged(); } }, h('img', { src: URL.createObjectURL(r.blob), alt: 'Saved photo of ' + entry.term })));
   }
   openModal({ title: 'More Photos: ' + entry.term, body });
   if (!isOnline()) { status.append(notice('Finding new photos needs an internet connection. Your saved photos are still available below.', 'warn')); return; }
@@ -125,10 +127,11 @@ async function openGallery(entry, onChanged) {
   try {
     const photos = await searchPhotos(entry.term, { limit: 12 }); clear(status);
     if (!photos.length) { status.append(notice('No results found.')); return; }
-    status.append(h('p', { class: 'muted small' }, 'Tap a photo to save it and use it as the main picture.'));
+    status.append(h('p', { class: 'muted small' }, 'Best matches first. Tap a photo to use it as the main picture.'));
     for (const p of photos) grid.append(h('button', { class: 'thumb-btn', 'aria-label': 'Use this photo (by ' + p.credit + ')', onclick: async () => {
-      try { await saveImageLocally(entry.term, p.url, { credit: p.credit }); entry.mainImage = { url: p.url, credit: p.credit, source: p.source }; await saveEntry(entry); toast('Saved and set as main photo.', 'success'); loadSaved(document.getElementById('saved-gal')); onChanged(); }
-      catch { toast('Could not save that photo.', 'error'); } } }, h('img', { src: p.thumb, alt: 'Photo for ' + entry.term, loading: 'lazy' })));
+      let saved = true; try { await saveImageLocally(entry.term, p.url, { credit: p.credit }); } catch { saved = false; }
+      entry.mainImage = { url: p.url, credit: p.credit, source: p.source, chosen: true, v: 2 }; await saveEntry(entry);
+      toast(saved ? 'Saved and set as main photo.' : 'Set as main photo (not saved offline).', 'success'); loadSaved(document.getElementById('saved-gal')); onChanged(); } }, h('img', { src: p.thumb, alt: 'Photo for ' + entry.term, loading: 'lazy' })));
   } catch (e) { clear(status); status.append(notice(e.message, 'error')); }
 }
 
@@ -145,7 +148,17 @@ async function openAi(entry, onChanged) {
       clear(out);
       if (!r.ok) { out.append(notice(r.message, 'warn')); return; }
       out.append(h('img', { src: r.image, alt: 'AI image for ' + entry.term, class: 'ai-result' }),
-        h('button', { class: 'btn', onclick: async () => { try { await saveImageLocally(entry.term, r.image, { ai: true, credit: 'AI generated' }); entry.mainImage = { url: r.image, credit: 'AI generated', source: 'ai' }; await saveEntry(entry); toast('Saved as main picture.', 'success'); onChanged(); } catch { toast('Could not save the image.', 'error'); } } }, 'Use as main picture'));
+        h('button', { class: 'btn', onclick: async () => { try { await saveImageLocally(entry.term, r.image, { ai: true, credit: 'AI generated' }); entry.mainImage = { url: r.image, credit: 'AI generated', source: 'ai', chosen: true, v: 2 }; await saveEntry(entry); toast('Saved as main picture.', 'success'); onChanged(); } catch { toast('Could not save the image.', 'error'); } } }, 'Use as main picture'));
     } }, '✨ Generate'), out);
   openModal({ title: 'AI Image: ' + entry.term, body });
+}
+
+function openLightbox(src, title, credit) {
+  const prev = document.activeElement;
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); prev?.focus?.(); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const btn = h('button', { class: 'lb-close', type: 'button', 'aria-label': 'Close picture', onclick: (e) => { e.stopPropagation(); close(); } }, '\u2715');
+  const overlay = h('div', { class: 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Picture of ' + title, onclick: close },
+    btn, h('img', { src, alt: 'Picture of ' + title }), h('div', { class: 'lb-cap' }, title + (credit ? ' \u00b7 ' + credit : '')));
+  document.body.append(overlay); document.addEventListener('keydown', onKey); btn.focus();
 }
