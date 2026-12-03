@@ -1,6 +1,6 @@
 import { icon, dot } from './icons.js';
 import { h, ar, clear, spinner, notice } from '../js/dom.js';
-import { speak } from '../services/speechService.js';
+import { speak, prewarm } from '../services/speechService.js';
 import { TYPE_LABELS } from '../services/phraseClassifier.js';
 import { fillArabic, saveEntry } from '../services/dictionaryService.js';
 import { findMainImage, searchPhotos, meaningHint, saveImageLocally, saveBlobLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
@@ -16,7 +16,8 @@ import { practiceBlock } from './practice.js';
 export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
   const root = h('article', { class: 'card word-card', 'aria-label': 'Word card: ' + entry.term });
   let showAll = false; let accent = 'us'; let imgUrl = null; let translated = false; let practiceEl = null;
-  getSettings().then((s) => { accent = s.accent; draw(); });
+  getSettings().then((s) => { accent = s.accent; draw(); prewarm(entry.term, accent, entry.audio || {}); });
+  const onSet = () => { if (!root.isConnected) return bus.removeEventListener('change', onSet); getSettings().then((s) => { if (s.accent !== accent) { accent = s.accent; draw(); } }); }; bus.addEventListener('change', onSet);
 
   async function ensureImage() {
     const stale = entry.mainImage && !entry.mainImage.chosen && entry.mainImage.v !== 2; // picked by the older, less accurate search
