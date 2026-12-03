@@ -86,7 +86,11 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
 export async function lookupWord(rawTerm, { force = false } = {}) {
   const term = normalizeTerm(rawTerm);
   if (!term) throw new NotFoundError('Please type a word or phrase.');
-  if (!force) { const cached = await getWord(term); if (cached) return { entry: cached, fromCache: true, enrich: (cached.arabicPending || cached.arV !== 2) && isOnline() ? enrichEntry(cached) : Promise.resolve(cached) }; }
+  if (!force) { const cached = await getWord(term); if (cached) {
+    const fp = FUNCTION_POS[term]; const firstPos = String(cached.meanings?.[0]?.pos || '').toLowerCase();
+    if (fp && firstPos && firstPos !== fp && !(fp === 'determiner' && firstPos === 'article') && isOnline()) return lookupWord(term, { force: true }); // stale sense order from before the function-word fix
+    return { entry: cached, fromCache: true, enrich: (cached.arabicPending || cached.arV !== 2) && isOnline() ? enrichEntry(cached) : Promise.resolve(cached) };
+  } }
   const local = await builtInEntry(term);
   if (local) { const e = { ...local, term, type: local.type || classifyTerm(term), cachedAt: Date.now() }; await saveWord(e); return { entry: e, fromCache: false, enrich: Promise.resolve(e) }; }
   if (!isOnline()) throw new OfflineError();
