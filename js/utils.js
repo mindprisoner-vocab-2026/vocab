@@ -35,7 +35,8 @@ export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t);
 const WEAK_SENSE = /eye dialect|archaic|obsolete|dialect|nonstandard|non-standard|rare\b|misspelling|alternative (form|spelling)|abbreviation of|initialism|proscribed|\bdated\b|slang|vulgar|colloquial|informal|pronunciation spelling/i;
 export function rankMeanings(entry) {
   if (!entry || !Array.isArray(entry.meanings) || entry.meanings.length < 2) return entry;
-  const score = (m) => (m.common ? 0 : 2) + (WEAK_SENSE.test(m.def_en || '') ? 4 : 0) + (m.examples?.length ? 0 : 1);
+  // The no-example penalty applies only within the non-common senses; common senses keep buildEntry's POS-aware order.
+  const score = (m) => (m.common ? 0 : 2) + (WEAK_SENSE.test(m.def_en || '') ? 4 : 0) + (m.common || m.examples?.length ? 0 : 1);
   entry.meanings.forEach((m) => { if (m.common && WEAK_SENSE.test(m.def_en || '')) m.common = false; });
   entry.meanings = entry.meanings.map((m, i) => [m, i]).sort((a, b) => score(a[0]) - score(b[0]) || a[1] - b[1]).map((x) => x[0]);
   if (!entry.meanings.some((m) => m.common)) entry.meanings[0].common = true;
