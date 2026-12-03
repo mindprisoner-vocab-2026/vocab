@@ -186,7 +186,7 @@ export function themeChooser({ get, onPick }) {
       const bar = el('div', 'tp-bar', `background:${c.surf};border-bottom:1px solid ${c.border}`); bar.append(el('span', 'tp-logo', `background:${c.p}`), el('span', 'tp-line', `background:${c.text};opacity:.55;width:34%`));
       const card = el('div', 'tp-card', `background:${c.surf};border:1px solid ${c.border}`);
       card.append(el('span', 'tp-title', `color:${c.p}`, 'Word'), el('span', 'tp-line', `background:${c.text};opacity:.5;width:80%`), el('span', 'tp-line', `background:${c.text};opacity:.3;width:55%`));
-      const row = el('div', 'tp-row'); row.append(el('span', 'tp-btn', `background:${c.p};color:${dark ? '#0b0f1a' : '#fff'}`, 'Quiz'), el('span', 'tp-chip', `border:1px solid ${c.p};color:${c.p}`, 'New'));
+      const row = el('div', 'tp-row'); row.append(el('span', 'tp-btn', `background:${c.p};color:${dark ? '#0b0f1a' : '#fff'}`, 'Practice'), el('span', 'tp-chip', `border:1px solid ${c.p};color:${c.p}`, 'New'));
       pv.append(bar, card, row);
       const name = el('div', 'theme-name'); name.append(el('b', '', '', p.label), on ? el('span', 'theme-on', `background:${c.p};color:${dark ? '#0b0f1a' : '#fff'}`, '✓ Selected') : el('span', 'theme-desc', '', p.desc));
       b.append(pv, name); b.addEventListener('click', async () => { await onPick(p.id); draw(); }); wrap.append(b);
