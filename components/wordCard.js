@@ -3,7 +3,7 @@ import { speak } from '../services/speechService.js';
 import { TYPE_LABELS } from '../services/phraseClassifier.js';
 import { fillArabic, saveEntry } from '../services/dictionaryService.js';
 import { findMainImage, searchPhotos, saveImageLocally, saveBlobLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
-import { generateAiImage } from '../services/aiImageService.js';
+import { generateAiImage, buildAiPrompt, aiSeed } from '../services/aiImageService.js';
 import { isOnline } from '../services/network.js';
 import { getSettings, saveSettings, getNote, saveNote, listsContaining, getState, setStatus, bus, fmtDue } from '../js/store.js';
 import { dbAll } from '../js/db.js';
@@ -18,12 +18,16 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
 
   async function ensureImage() {
     const stale = entry.mainImage && !entry.mainImage.chosen && entry.mainImage.v !== 2; // picked by the older, less accurate search
-    if ((!entry.mainImage || stale) && isOnline() && entry.imageV !== 2) {
+    if ((!entry.mainImage || stale) && isOnline() && (entry.imageV !== 2 || (!entry.mainImage && (!entry.aiFailedAt || Date.now() - entry.aiFailedAt > 600000)))) {
       entry.imageV = 2;
       try {
         const found = await findMainImage(entry.term, (entry.meanings[0]?.pos || 'noun').toLowerCase());
         if (found) { found.v = 2; try { await saveImageLocally(entry.term, found.url, { credit: found.credit }); } catch { /* still usable online */ } entry.mainImage = found; }
         else if (stale) entry.mainImage = null;
+        if (!found && !entry.mainImage && (!entry.aiFailedAt || Date.now() - entry.aiFailedAt > 600000) && entry.meanings[0]) { // no verified photo: one automatic AI picture, cached per word + meaning
+          const m0 = entry.meanings[0]; const r = await generateAiImage(buildAiPrompt(entry.term, m0.pos, m0.def_en), null, aiSeed(entry.term, m0.pos, m0.def_en)).catch(() => ({ ok: false }));
+          if (r.ok && r.blob) { await saveBlobLocally(entry.term, r.image, r.blob, { ai: true, credit: 'AI generated' }); entry.mainImage = { url: r.image, credit: 'AI generated', source: 'ai', v: 2 }; entry.aiFailedAt = 0; } else entry.aiFailedAt = Date.now();
+        }
       } catch { /* keep what we have; placeholder is shown if nothing */ }
       await saveEntry(entry);
     }
@@ -143,7 +147,7 @@ async function openAi(entry, onChanged) {
       clear(out); const spin = spinner('Generating AI image… this can take up to a minute'); out.append(spin); const say = (t) => { const sp = spin.querySelector('span:not(.spin)'); if (sp) sp.textContent = t; };
       const m = entry.meanings[+sel.value];
       let r;
-      try { r = await generateAiImage(`A clear, simple, realistic picture of: ${entry.term} (${m.pos}: ${m.def_en.slice(0, 120)}). Single subject, plain background, no text, no letters`, say); }
+      try { r = await generateAiImage(buildAiPrompt(entry.term, m.pos, m.def_en), say, aiSeed(entry.term, m.pos, m.def_en)); }
       catch (e) { r = { ok: false, message: e.message }; }
       clear(out);
       if (!r.ok) { out.append(notice(r.message, 'warn')); return; }
