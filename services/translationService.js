@@ -87,6 +87,13 @@ const arProviders = {
     return out.map(cleanGloss).filter(Boolean).slice(0, 8);
   }, needsCheck: true },
 };
+arProviders.google = { name: 'Google', async candidates(text) {
+  const j = await fetchJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&dt=at&dt=bd&q=' + encodeURIComponent(text.slice(0, 200)), { timeout: 5000 });
+  const out = [(j?.[0] || []).map((x) => x?.[0] || '').join('').trim()];
+  for (const a of j?.[5]?.[0]?.[2] || []) out.push(a?.[0]); // alternative translations
+  for (const g of j?.[1] || []) for (const t of g?.[1] || []) out.push(t); // dictionary entries by part of speech
+  return [...new Set(out.map(cleanGloss).filter(Boolean))].slice(0, 8);
+} };
 export function registerArabicProvider(id, p) { arProviders[id] = p; }
 const freqCache = new Map();
 async function wordFreq(w) { // occurrences per million words (Datamuse); null if unknown
@@ -102,9 +109,9 @@ export async function translateToEnglish(arabicText) {
   const cached = await kvGet(key); if (cached?.length) return { arabic: text, words: cached };
   if (!isOnline()) throw new OfflineError('Arabic search needs an internet connection to find the English word. Type the English word, or open a word you saved earlier.');
   const results = await Promise.all(Object.entries(arProviders).map(async ([id, p]) => {
-    try { let c = await p.candidates(text); if (p.needsCheck) { const ok = await Promise.all(c.map(isRealWord)); c = c.filter((_, i) => ok[i]); } return [id, c]; } catch { return [id, null]; }
+    try { let c; try { c = await p.candidates(text); } catch (e) { if (e?.status === 404) c = []; else throw e; } if (p.needsCheck) { const ok = await Promise.all(c.map(isRealWord)); c = c.filter((_, i) => ok[i]); } return [id, c]; } catch { return [id, null]; }
   }));
-  if (results.every(([, c]) => c === null)) throw new Error('The Arabic translation service is not responding. Please try again in a moment.');
+  if (results.every(([, c]) => c === null)) throw new Error('The Arabic lookup is not available right now. Try again in a moment, or type the English word instead.');
   const lists = results.map(([, c]) => c || []); const score = new Map();
   lists.forEach((l, li) => l.forEach((w, i) => score.set(w, (score.get(w) || 0) + (10 - i) + (li === 0 ? 3 : 0))));
   await Promise.all([...score.keys()].map(async (w) => { const f = await wordFreq(w); if (f !== null) score.set(w, score.get(w) + 4 * Math.log10(f + 0.1) + 4); }));
