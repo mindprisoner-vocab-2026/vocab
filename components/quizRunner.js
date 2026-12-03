@@ -8,7 +8,7 @@ import { fmtDuration } from '../js/utils.js';
 export function runSession(host, questions, { kind = 'quiz', title = '', timeLimitSec = 0, listIds = [], onExit } = {}) {
   let idx = 0, correct = 0; const wrong = []; const started = Date.now(); let finished = false, answered = false, timer;
   const timerEl = h('span', { class: 'timer', role: 'timer', 'aria-label': 'Time left' });
-  const tick = () => { const left = Math.max(0, timeLimitSec - (Date.now() - started) / 1000); timerEl.textContent = icon('clock') + fmtDuration(left); if (left <= 0) finish(true); };
+  const tick = () => { const left = Math.max(0, timeLimitSec - (Date.now() - started) / 1000); clear(timerEl); timerEl.append(icon('clock'), ' ' + fmtDuration(left)); if (left <= 0) finish(true); };
   if (timeLimitSec) { tick(); timer = setInterval(tick, 500); }
   const onKey = (e) => {
     if (finished || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -25,7 +25,7 @@ export function runSession(host, questions, { kind = 'quiz', title = '', timeLim
       if (answered || finished) return; answered = true; if (ok) correct++; else wrong.push(q.term);
       recordAnswer(q.term, ok);
       feedback.className = 'feedback ' + (ok ? 'ok' : 'bad');
-      feedback.textContent = ok ? [icon('check'), 'Correct!'] : [icon('x'), 'Not quite. Answer: '] + q.answerText + (q.reveal ? ` (“${q.reveal}”)` : '');
+      clear(feedback); feedback.append(...(ok ? [icon('check'), ' Correct!'] : [icon('x'), ' Not quite. Answer: ' + q.answerText + (q.reveal ? ` (“${q.reveal}”)` : '')]));
       next.append(h('button', { class: 'btn primary wide', id: 'next-btn', onclick: () => { idx++; idx >= questions.length ? finish(false) : show(); } }, idx + 1 >= questions.length ? 'Finish' : 'Next ›'));
       if (!q.free) host.querySelector('#next-btn')?.focus();
     };
@@ -50,7 +50,7 @@ export function runSession(host, questions, { kind = 'quiz', title = '', timeLim
       h('div', { class: 'progress-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': questions.length, 'aria-valuenow': idx }, h('div', { style: `width:${(idx / questions.length) * 100}%` })),
       h('div', { class: 'card q-card' }, h('span', { class: 'badge' }, q.label), h('h2', { class: 'q-prompt' }, q.prompt),
         q.arabic ? h('div', { class: 'short-ar big' }, ar(q.arabic)) : null, q.sentence ? h('p', { class: 'q-sentence' }, q.sentence) : null,
-        q.audio || q.speak ? h('button', { class: 'btn', 'aria-label': 'Play audio', onclick: () => speak(q.audio || q.speak, 'us', {}) }, icon('volume') + (speechSupported() ? 'Play' : 'Play (not supported)')) : null,
+        q.audio || q.speak ? h('button', { class: 'btn', 'aria-label': 'Play audio', onclick: () => speak(q.audio || q.speak, 'us', {}) }, [icon('volume'), ' ' + (speechSupported() ? 'Play' : 'Play (not supported)')]) : null,
         body, feedback, next));
     if (q.audio) setTimeout(() => speak(q.audio, 'us', {}), 250);
   }
