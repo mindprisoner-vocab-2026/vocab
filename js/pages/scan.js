@@ -1,3 +1,4 @@
+import { icon } from '../../components/icons.js';
 import { h, clear, spinner, notice } from '../dom.js';
 import { recognizeImage } from '../../services/ocrService.js';
 import { lookupWord } from '../../services/dictionaryService.js';
@@ -79,8 +80,8 @@ export async function render(host) {
     catch (e) { clear(status); status.append(notice(e.message, 'error')); }
   }
   camera.addEventListener('change', () => handleFile(camera.files[0])); gallery.addEventListener('change', () => handleFile(gallery.files[0]));
-  host.append(h('h1', {}, '📷 Scan Words'), h('p', { class: 'muted' }, 'Take a photo of a page or choose an image. Then tap the words you want to learn.'),
-    h('div', { class: 'row gap wrap' }, h('label', { class: 'btn primary', for: 'cam-input', tabindex: 0, role: 'button' }, '📷 Open Camera'), h('label', { class: 'btn', for: 'file-input', tabindex: 0, role: 'button' }, '🖼 Choose Image'), camera, gallery),
+  host.append(h('h1', {}, [icon('camera'), 'Scan Words']), h('p', { class: 'muted' }, 'Take a photo of a page or choose an image. Then tap the words you want to learn.'),
+    h('div', { class: 'row gap wrap' }, h('label', { class: 'btn primary', for: 'cam-input', tabindex: 0, role: 'button' }, [icon('camera'), 'Open Camera']), h('label', { class: 'btn', for: 'file-input', tabindex: 0, role: 'button' }, [icon('image'), 'Choose Image']), camera, gallery),
     !isOnline() ? notice('Text recognition needs to download its engine once. Connect to the internet first, or paste text below.', 'warn') : null, status, preview, tools, textHost, sheet,
-    h('details', { class: 'card' }, h('summary', {}, '⌨️ Paste or type text instead'), paste, h('button', { class: 'btn', onclick: () => showText(paste.value) }, 'Use this text')));
+    h('details', { class: 'card' }, h('summary', {}, [icon('keyboard'), 'Paste or type text instead']), paste, h('button', { class: 'btn', onclick: () => showText(paste.value) }, 'Use this text')));
 }
