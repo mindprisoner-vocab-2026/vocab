@@ -134,6 +134,7 @@ async function openGallery(entry, onChanged) {
     if (!photos.length) { status.append(notice('No results found.')); return; }
     status.append(h('p', { class: 'muted small' }, 'Best matches first. Tap a photo to use it as the main picture.'));
     for (const p of photos) grid.append(h('button', { class: 'thumb-btn', 'aria-label': 'Use this photo (by ' + p.credit + ')', onclick: async () => {
+      if (p.download && /^https:/.test(p.download)) fetch(p.download).catch(() => {}); // Unsplash guideline: report the download
       let saved = true; try { await saveImageLocally(entry.term, p.url, { credit: p.credit }); } catch { saved = false; }
       entry.mainImage = { url: p.url, credit: p.credit, source: p.source, chosen: true, v: 2 }; await saveEntry(entry);
       toast(saved ? 'Saved and set as main photo.' : 'Set as main photo (not saved offline).', 'success'); loadSaved(document.getElementById('saved-gal')); onChanged(); } }, h('img', { src: p.thumb, alt: 'Photo for ' + entry.term, loading: 'lazy' })));
