@@ -110,6 +110,14 @@ export async function lookupWord(rawTerm, { force = false } = {}) {
   return { entry, fromCache: false, enrich: enrichEntry(entry) };
 }
 
+// A word or phrase no dictionary has (for example "dark vision"): keep it as a simple entry with the Arabic he searched for.
+export async function entryFromTranslation(term, arabic) {
+  term = normalizeTerm(term); const cached = await getWord(term); if (cached) return { entry: cached, fromCache: true, enrich: Promise.resolve(cached) };
+  const entry = { term, type: classifyTerm(term), phonetic: '', audio: { us: '', uk: '' }, source: 'translation', arV: 2, cachedAt: Date.now(),
+    meanings: [{ pos: term.includes(' ') ? 'phrase' : 'word', def_en: 'No dictionary entry was found. This is the translation.', short_ar: arabic, def_ar: '', examples: [], synonyms: [], common: true }] };
+  await saveWord(entry); return { entry, fromCache: false, enrich: Promise.resolve(entry) };
+}
+
 async function enrichEntry(entry) {
   try {
     const lacking = entry.meanings.filter((m) => m.common && !m.examples.length);
