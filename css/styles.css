@@ -149,3 +149,5 @@ img,svg,video{max-width:100%}
 .home-chips a,.badge.link,.chip-link{min-height:40px;display:inline-flex;align-items:center}
 .badge.due-badge{min-height:40px;display:inline-flex;align-items:center}
 .sel-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.sel-chips:empty{display:none}.sel-chip{display:inline-flex;align-items:center;gap:2px;padding:0 2px 0 12px;border:1px solid var(--border);border-radius:99px;background:var(--surface);font-weight:600}.icon-btn.small{min-width:36px;min-height:36px}.icon-btn.small .ico{width:18px;height:18px}
+.paste-card textarea{min-height:160px;resize:vertical}
+.tok.active{background:rgba(47,91,216,.15);border:1px solid var(--primary);border-style:solid}.read-mode .tok{border-color:transparent}.read-mode .tok:hover{border-color:var(--primary)}.read-sense{margin-top:8px;display:grid;gap:2px}.tok-sheet{max-height:45vh;overflow:auto}
