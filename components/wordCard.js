@@ -2,7 +2,7 @@ import { h, ar, clear, spinner, notice } from '../js/dom.js';
 import { speak } from '../services/speechService.js';
 import { TYPE_LABELS } from '../services/phraseClassifier.js';
 import { fillArabic, saveEntry } from '../services/dictionaryService.js';
-import { findMainImage, searchPhotos, saveImageLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
+import { findMainImage, searchPhotos, saveImageLocally, saveBlobLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
 import { generateAiImage } from '../services/aiImageService.js';
 import { isOnline } from '../services/network.js';
 import { getSettings, saveSettings, getNote, saveNote, listsContaining, getState, setStatus, bus, fmtDue } from '../js/store.js';
@@ -138,17 +138,18 @@ async function openGallery(entry, onChanged) {
 async function openAi(entry, onChanged) {
   const body = h('div', {}); const out = h('div', {});
   const sel = h('select', { class: 'input', 'aria-label': 'Which meaning to illustrate' }, entry.meanings.slice(0, 5).map((m, i) => h('option', { value: i }, `Meaning ${i + 1}: ${m.def_en.slice(0, 60)}`)));
-  body.append(h('p', { class: 'muted' }, 'Create an AI picture for this word. Optional feature.'), sel,
+  body.append(h('p', { class: 'muted' }, 'Create an AI picture for this meaning. It can take 10 to 40 seconds. The picture may not be perfect, so check it before using it.'), sel,
     h('button', { class: 'btn primary wide', onclick: async () => {
-      clear(out); out.append(spinner('Generating AI image...'));
+      clear(out); const spin = spinner('Generating AI image… this can take up to a minute'); out.append(spin); const say = (t) => { const sp = spin.querySelector('span:not(.spin)'); if (sp) sp.textContent = t; };
       const m = entry.meanings[+sel.value];
       let r;
-      try { r = await generateAiImage(`A clear, simple illustration that explains the English word "${entry.term}" (${m.def_en})`); }
+      try { r = await generateAiImage(`A clear, simple, realistic picture of: ${entry.term} (${m.pos}: ${m.def_en.slice(0, 120)}). Single subject, plain background, no text, no letters`, say); }
       catch (e) { r = { ok: false, message: e.message }; }
       clear(out);
       if (!r.ok) { out.append(notice(r.message, 'warn')); return; }
-      out.append(h('img', { src: r.image, alt: 'AI image for ' + entry.term, class: 'ai-result' }),
-        h('button', { class: 'btn', onclick: async () => { try { await saveImageLocally(entry.term, r.image, { ai: true, credit: 'AI generated' }); entry.mainImage = { url: r.image, credit: 'AI generated', source: 'ai', chosen: true, v: 2 }; await saveEntry(entry); toast('Saved as main picture.', 'success'); onChanged(); } catch { toast('Could not save the image.', 'error'); } } }, 'Use as main picture'));
+      const shown = r.blob ? URL.createObjectURL(r.blob) : r.image;
+      out.append(h('img', { src: shown, alt: 'AI image for ' + entry.term, class: 'ai-result' }),
+        h('button', { class: 'btn', onclick: async () => { try { if (r.blob) await saveBlobLocally(entry.term, r.image, r.blob, { ai: true, credit: 'AI generated' }); else await saveImageLocally(entry.term, r.image, { ai: true, credit: 'AI generated' }); entry.mainImage = { url: r.image, credit: 'AI generated', source: 'ai', chosen: true, v: 2 }; await saveEntry(entry); toast('Saved as main picture.', 'success'); onChanged(); } catch { toast('Could not save the image.', 'error'); } } }, 'Use as main picture'));
     } }, '✨ Generate'), out);
   openModal({ title: 'AI Image: ' + entry.term, body });
 }
