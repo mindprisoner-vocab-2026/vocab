@@ -1,4 +1,3 @@
-import { themeChooser } from '../../components/themeChooser.js';
 import { speak } from '../../services/speechService.js';
 import { icon } from '../../components/icons.js';
 import { h, notice } from '../dom.js';
@@ -21,10 +20,7 @@ export async function render(host) {
     } catch (e) { msg.append(notice(e.message?.startsWith('This file') || e.message?.startsWith('Backup') ? e.message : 'Could not read this file. Choose a JSON backup exported from this app.', 'error')); }
     file.value = '';
   });
-  const cur = { palette: s.palette || 'blue', theme: s.theme };
-  const swatches = themeChooser({ get: () => ({ palette: cur.palette, mode: cur.theme }), onPick: async (id) => { cur.palette = id; await saveSettings({ palette: id }); await applyTheme(); } });
   const accentSel = h('select', { class: 'input', 'aria-label': 'Pronunciation accent', onchange: async (e) => { await saveSettings({ accent: e.target.value }); speak('hello', e.target.value, {}); } }, [['us', 'American'], ['uk', 'British']].map(([v, l]) => h('option', { value: v, selected: (s.accent || 'us') === v }, l)));
-  const theme = h('select', { class: 'input', 'aria-label': 'Theme', onchange: async (e) => { await saveSettings({ theme: e.target.value }); cur.theme = e.target.value; applyTheme(); swatches.redraw(); } }, ['auto', 'light', 'dark'].map((t) => h('option', { value: t, selected: s.theme === t }, t[0].toUpperCase() + t.slice(1))));
   const thr = h('input', { class: 'input', type: 'number', min: 1, max: 10, value: s.learnThreshold, 'aria-label': 'Correct answers in a row to mark Learned', onchange: (e) => saveSettings({ learnThreshold: Math.max(1, +e.target.value || 3) }) });
   const wc = s.wotd || { on: false, time: '09:00' }; const wmsg = h('p', { class: 'muted small', role: 'status' });
   const wTime = h('input', { class: 'input', type: 'time', value: wc.time || '09:00', 'aria-label': 'Notification time', onchange: async (e) => { const cur = (await getSettings()).wotd || {}; await saveSettings({ wotd: { ...cur, time: e.target.value || '09:00', lastFired: '' } }); } });
@@ -38,13 +34,17 @@ export async function render(host) {
     await saveSettings({ wotd: { ...cur, on, time: wTime.value || '09:00', lastFired: '' } });
   } });
   const wotdRow = h('div', {}, h('label', { class: 'row gap' }, wOn, ' Notify me every day at ', wTime), wmsg);
+  const reminders = h('div', {}); (async () => { const { scheduleCard } = await import('./review.js'); const { getLists } = await import('../store.js'); reminders.append(await scheduleCard(await getLists(), await getSettings())); })();
   host.append(h('h1', {}, [icon('settings'), 'Settings & Backup']),
-    h('section', { class: 'card' }, h('h2', {}, 'Appearance & learning'), h('label', {}, 'Pronunciation accent', accentSel), h('label', {}, 'Mode', theme), h('div', { class: 'lbl' }, 'Colour theme'), swatches, h('label', {}, 'Correct answers in a row to mark a word Learned', thr)),
+    h('section', { class: 'card' }, h('h2', {}, 'Sound & colours'), h('label', {}, 'Pronunciation accent', accentSel),
+      h('p', { class: 'muted small' }, 'Colour themes and dark mode: tap the moon icon at the top left, any time.'), h('button', { class: 'btn', type: 'button', onclick: () => document.getElementById('theme-btn')?.click() }, [icon('moon'), 'Change colours'])),
     h('section', { class: 'card' }, h('h2', {}, [icon('bell'), 'Word of the day']), h('p', { class: 'muted' }, 'One word from your lists every day, on the home page. You can also get a notification (it appears when the app is open or running in the background on your phone).'), wotdRow),
     h('section', { class: 'card' }, h('h2', {}, 'Backup / Restore'), h('p', { class: 'muted' }, 'Everything stays on this device. Export a JSON file to keep a copy or move to another device.'),
       h('div', { class: 'row gap wrap' }, h('button', { class: 'btn primary', onclick: async () => { downloadText(`vocab-backup-${todayKey()}.json`, await exportAll()); toast('Backup downloaded.', 'success'); } }, [icon('download'), 'Export backup (JSON)']),
         h('label', { class: 'btn', for: 'restore-input', role: 'button', tabindex: 0 }, [icon('upload'), 'Restore from JSON']), file), msg),
-    h('section', { class: 'card' }, h('h2', {}, 'Optional online services'), h('p', { class: 'muted' }, 'The app works fully without these. Paste the URL of YOUR OWN proxy (it keeps API keys server-side). See README.'),
+    reminders,
+    h('details', { class: 'card' }, h('summary', {}, 'Advanced (you can ignore this)'), h('label', {}, 'Correct answers in a row to mark a word Learned', thr),
+      h('h3', {}, 'Optional online services'), h('p', { class: 'muted' }, 'The app works fully without these. Paste the URL of YOUR OWN proxy (it keeps API keys server-side). See README.'),
       field('Photo proxy URL (Unsplash)', 'photoProxyUrl', 'https://vocab-photos.beinglost2.workers.dev (default)'), field('AI image proxy URL', 'aiProxyUrl', 'https://your-proxy.example.workers.dev')),
     h('section', { class: 'card' }, h('h2', {}, 'Danger zone'), h('button', { class: 'btn danger-outline', onclick: async () => { if (await confirmDialog('Erase everything?', 'All lists, words, notes and statistics on this device will be deleted. Export a backup first if unsure.', 'Erase all', true)) { await resetAll(); toast('All data erased.'); } } }, [icon('trash'), 'Erase all data'])));
 }
