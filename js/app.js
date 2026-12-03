@@ -59,10 +59,12 @@ function startScheduler() {
   };
   setInterval(check, 15000); setTimeout(check, 1500); window.__checkReminders = check;
 }
-function showReminder(sc, notify) {
+async function showReminder(sc, notify) {
+  const { dueCounts } = await import('./store.js'); const c = await dueCounts(sc.listIds && sc.listIds.length ? sc.listIds : null);
+  const msg = c.due ? `🔔 ${c.due} word${c.due === 1 ? '' : 's'} due today` + (c.fresh ? ` · ${c.fresh} new` : '') : (c.fresh ? `🔔 Nothing due. ${c.fresh} new words to learn` : "🔔 It's time for your vocabulary review!");
   const host = document.getElementById('reminder'); clear(host); host.hidden = false;
-  host.append(h('span', {}, "🔔 It's time for your vocabulary review!"), h('a', { class: 'btn primary small', href: '#/review?auto=' + sc.id, onclick: () => (host.hidden = true) }, 'Start'), h('button', { class: 'icon-btn', 'aria-label': 'Dismiss reminder', onclick: () => (host.hidden = true) }, '✕'));
-  if (notify && 'Notification' in window && Notification.permission === 'granted') try { new Notification('Vocabulary review', { body: "It's time for your vocabulary review!" }); } catch { /* ignore */ }
+  host.append(h('span', {}, msg), h('a', { class: 'btn primary small', href: '#/review?auto=' + sc.id, onclick: () => (host.hidden = true) }, 'Start'), h('button', { class: 'icon-btn', 'aria-label': 'Dismiss reminder', onclick: () => (host.hidden = true) }, '✕'));
+  if (notify && 'Notification' in window && Notification.permission === 'granted') try { new Notification('Vocabulary review', { body: msg.replace('🔔 ', '') }); } catch { /* ignore */ }
 }
 // Never fail silently: surface unexpected errors in a visible toast.
 async function installErrorSurface() {
