@@ -7,7 +7,7 @@ export const notifyChange = () => bus.dispatchEvent(new Event('change'));
 
 /* ---------- settings ---------- */
 export const DEFAULT_SETTINGS = {
-  accent: 'us', learnThreshold: 3, theme: 'auto', photoProxyUrl: '', aiProxyUrl: '',
+  accent: 'us', palette: 'blue', learnThreshold: 3, theme: 'auto', photoProxyUrl: '', aiProxyUrl: '',
   reviewSchedules: [], notifications: false, wotd: { on: false, time: '09:00' }, dailyGoalWords: 5,
 };
 let settingsCache = null;
