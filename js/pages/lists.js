@@ -1,0 +1,57 @@
+import { h, ar, clear, notice } from '../dom.js';
+import { getLists, createList, renameList, deleteList, getCounts, getState, setStatus, removeTermFromList, addTermsToList, getWord, bus } from '../store.js';
+import { lookupWord } from '../../services/dictionaryService.js';
+import { promptDialog, confirmDialog } from '../../components/modal.js';
+import { toast } from '../../components/toast.js';
+import { parseTerms } from '../utils.js';
+import { speak } from '../../services/speechService.js';
+import { isOnline } from '../../services/network.js';
+
+export async function render(host) {
+  const list = h('div', { class: 'cards-grid' });
+  host.append(h('div', { class: 'row between wrap' }, h('h1', {}, '⭐ My Lists'), h('button', { class: 'btn primary', onclick: async () => {
+    const name = await promptDialog('Create New List', 'List name'); if (!name) return; await createList(name); draw();
+  } }, '＋ Create New List')), list);
+  async function draw() {
+    clear(list); const { perList } = await getCounts();
+    if (!perList.length) { list.append(h('div', { class: 'card empty' }, h('h3', {}, 'No lists yet'), h('p', { class: 'muted' }, 'Create a list, then add words from any search result with ⭐ Add to List.'))); return; }
+    for (const l of perList) list.append(h('div', { class: 'card list-card' },
+      h('h3', {}, h('a', { href: '#/list/' + l.id }, l.name)), h('p', { class: 'muted' }, `${l.count} words · 🟡 ${l.learning} Learning · 🟢 ${l.learned} Learned`),
+      h('div', { class: 'row gap wrap' }, h('a', { class: 'btn', href: '#/list/' + l.id }, 'Open'),
+        h('a', { class: 'btn', href: '#/quiz?list=' + l.id }, '🧠 Quiz'), h('a', { class: 'btn', href: '#/review?list=' + l.id }, '🔄 Review'),
+        h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename list', 'List name', l.name); if (n) { await renameList(l.id, n); draw(); } } }, '✏️ Rename'),
+        h('button', { class: 'btn danger-outline', onclick: async () => { if (await confirmDialog('Delete list?', `Delete “${l.name}”? The words stay cached, but leave this list.`, 'Delete', true)) { await deleteList(l.id); draw(); } } }, '🗑 Delete'))));
+  }
+  draw();
+}
+
+export async function renderDetail(host, { arg }) {
+  const lists = await getLists(); const l = lists.find((x) => x.id === arg);
+  if (!l) { host.append(notice('List not found.', 'error'), h('a', { class: 'btn', href: '#/lists' }, 'Back to My Lists')); return; }
+  const body = h('div', {}); const head = h('div', {});
+  const input = h('input', { class: 'input', placeholder: 'Add words (comma separated)', 'aria-label': 'Add words to this list' });
+  host.append(h('a', { href: '#/lists', class: 'muted' }, '‹ My Lists'), head,
+    h('form', { class: 'row gap bar', onsubmit: async (e) => {
+      e.preventDefault(); const terms = parseTerms(input.value); if (!terms.length) return; input.value = '';
+      await addTermsToList(l.id, terms); toast(`Added ${terms.length} word(s).`, 'success'); draw();
+      if (isOnline()) for (const t of terms) { try { await lookupWord(t); } catch { /* shown as not downloaded */ } } draw();
+    } }, input, h('button', { class: 'btn primary', type: 'submit' }, 'Add')), body);
+  async function draw() {
+    const cur = (await getLists()).find((x) => x.id === l.id); if (!cur) return; clear(body); clear(head);
+    const states = await Promise.all(cur.terms.map(getState)); const learned = states.filter((s) => s?.status === 'learned').length;
+    head.append(h('h1', {}, cur.name), h('p', { class: 'muted' }, `${cur.terms.length} words · 🟡 ${cur.terms.length - learned} Learning · 🟢 ${learned} Learned`),
+      h('div', { class: 'row gap wrap' }, h('a', { class: 'btn primary', href: '#/quiz?list=' + cur.id }, '🧠 Quiz'), h('a', { class: 'btn', href: '#/review?list=' + cur.id }, '🔄 Review'),
+        h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename list', 'List name', cur.name); if (n) { await renameList(cur.id, n); draw(); } } }, '✏️ Rename')));
+    if (!cur.terms.length) body.append(h('div', { class: 'card empty' }, 'This list is empty. Add words above or from a search result.'));
+    for (const [i, t] of cur.terms.entries()) {
+      const w = await getWord(t); const st = states[i]; const isLearned = st?.status === 'learned';
+      body.append(h('div', { class: 'card word-row' },
+        h('div', { class: 'grow' }, h('a', { class: 'word-link', href: '#/word/' + encodeURIComponent(t) }, t), w?.meanings?.[0]?.short_ar ? h('span', {}, ' · ', ar(w.meanings[0].short_ar)) : null,
+          !w ? h('div', { class: 'muted small' }, 'Not downloaded yet. It will load when you are online.') : h('div', { class: 'muted small' }, w.meanings[0]?.def_en.slice(0, 80))),
+        h('div', { class: 'row gap wrap' }, h('button', { class: 'icon-btn', 'aria-label': 'Listen to ' + t, onclick: () => speak(t, 'us', w?.audio || {}) }, '🔊'),
+          h('button', { class: 'btn pill status ' + (isLearned ? 'learned' : 'learning'), 'aria-label': `Status of ${t}: ${isLearned ? 'Learned' : 'Learning'}. Tap to change`, onclick: async () => { await setStatus(t, isLearned ? 'learning' : 'learned'); draw(); } }, isLearned ? '🟢 Learned' : '🟡 Learning'),
+          h('button', { class: 'icon-btn', 'aria-label': 'Remove ' + t + ' from list', onclick: async () => { await removeTermFromList(cur.id, t); draw(); } }, '✕'))));
+    }
+  }
+  draw();
+}
