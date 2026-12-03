@@ -1,11 +1,12 @@
 // Header theme button: one tap opens a small panel with the colour palettes and the Light/Dark/Auto mode.
 import { h } from '../js/dom.js';
+import { icon } from './icons.js';
 import { getSettings, saveSettings } from '../js/store.js';
 import { themeChooser } from './themeChooser.js';
 import { speak } from '../services/speechService.js';
 export function mountThemePicker(applyTheme) {
   const bar = document.querySelector('.topbar'); const anchor = bar?.querySelector('a[href="#/settings"]'); if (!bar || !anchor || document.getElementById('theme-btn')) return;
-  const dotEl = h('i', { class: 'theme-dot' });
+  const dotEl = icon('moon', 'theme-moon');
   const btn = h('button', { id: 'theme-btn', type: 'button', class: 'icon-btn', 'aria-label': 'Change colour theme', 'aria-haspopup': 'true', 'aria-expanded': 'false' }, dotEl);
   const panel = h('div', { class: 'theme-pop', role: 'dialog', 'aria-label': 'Colour theme', hidden: true });
   const paint = () => {};
@@ -20,5 +21,5 @@ export function mountThemePicker(applyTheme) {
   btn.addEventListener('click', async (e) => { e.stopPropagation(); if (!panel.hidden) return close(); await draw(); panel.hidden = false; btn.setAttribute('aria-expanded', 'true'); });
   document.addEventListener('click', (e) => { if (!panel.hidden && !panel.contains(e.target) && e.target !== btn) close(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-  anchor.before(btn); document.body.append(panel); paint(); setTimeout(paint, 600);
+  bar.prepend(btn); document.body.append(panel); paint(); setTimeout(paint, 600);
 }
