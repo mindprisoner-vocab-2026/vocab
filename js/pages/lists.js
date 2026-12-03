@@ -1,5 +1,5 @@
 import { h, ar, clear, notice } from '../dom.js';
-import { getLists, createList, renameList, deleteList, getCounts, getState, setStatus, removeTermFromList, addTermsToList, getWord, bus } from '../store.js';
+import { getLists, createList, renameList, deleteList, getCounts, getState, setStatus, removeTermFromList, addTermsToList, getWord, bus, isDueState, isNewState, fmtDue } from '../store.js';
 import { lookupWord } from '../../services/dictionaryService.js';
 import { promptDialog, confirmDialog } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
@@ -16,7 +16,7 @@ export async function render(host) {
     clear(list); const { perList } = await getCounts();
     if (!perList.length) { list.append(h('div', { class: 'card empty' }, h('h3', {}, 'No lists yet'), h('p', { class: 'muted' }, 'Create a list, then add words from any search result with ⭐ Add to List.'))); return; }
     for (const l of perList) list.append(h('div', { class: 'card list-card' },
-      h('h3', {}, h('a', { href: '#/list/' + l.id }, l.name)), h('p', { class: 'muted' }, `${l.count} words · 🟡 ${l.learning} Learning · 🟢 ${l.learned} Learned`),
+      h('h3', {}, h('a', { href: '#/list/' + l.id }, l.name)), h('p', { class: 'muted' }, `${l.count} words · 🟡 ${l.learning} Learning · 🟢 ${l.learned} Learned`), h('p', { class: 'due-line' + (l.due ? ' has-due' : '') }, `${l.due} due today · ${l.fresh} new`),
       h('div', { class: 'row gap wrap' }, h('a', { class: 'btn', href: '#/list/' + l.id }, 'Open'),
         h('a', { class: 'btn', href: '#/quiz?list=' + l.id }, '🧠 Quiz'), h('a', { class: 'btn', href: '#/review?list=' + l.id }, '🔄 Review'),
         h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename list', 'List name', l.name); if (n) { await renameList(l.id, n); draw(); } } }, '✏️ Rename'),
@@ -38,8 +38,8 @@ export async function renderDetail(host, { arg }) {
     } }, input, h('button', { class: 'btn primary', type: 'submit' }, 'Add')), body);
   async function draw() {
     const cur = (await getLists()).find((x) => x.id === l.id); if (!cur) return; clear(body); clear(head);
-    const states = await Promise.all(cur.terms.map(getState)); const learned = states.filter((s) => s?.status === 'learned').length;
-    head.append(h('h1', {}, cur.name), h('p', { class: 'muted' }, `${cur.terms.length} words · 🟡 ${cur.terms.length - learned} Learning · 🟢 ${learned} Learned`),
+    const states = await Promise.all(cur.terms.map(getState)); const dueN = states.filter((x) => isDueState(x)).length, newN = states.filter((x) => isNewState(x)).length; const learned = states.filter((s) => s?.status === 'learned').length;
+    head.append(h('h1', {}, cur.name), h('p', { class: 'muted' }, `${cur.terms.length} words · 🟡 ${cur.terms.length - learned} Learning · 🟢 ${learned} Learned`), h('p', { class: 'due-line' + (dueN ? ' has-due' : '') }, `${dueN} due today · ${newN} new`),
       h('div', { class: 'row gap wrap' }, h('a', { class: 'btn primary', href: '#/quiz?list=' + cur.id }, '🧠 Quiz'), h('a', { class: 'btn', href: '#/review?list=' + cur.id }, '🔄 Review'),
         h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename list', 'List name', cur.name); if (n) { await renameList(cur.id, n); draw(); } } }, '✏️ Rename')));
     if (!cur.terms.length) body.append(h('div', { class: 'card empty' }, 'This list is empty. Add words above or from a search result.'));
@@ -47,7 +47,7 @@ export async function renderDetail(host, { arg }) {
       const w = await getWord(t); const st = states[i]; const isLearned = st?.status === 'learned';
       body.append(h('div', { class: 'card word-row' },
         h('div', { class: 'grow' }, h('a', { class: 'word-link', href: '#/word/' + encodeURIComponent(t) }, t), w?.meanings?.[0]?.short_ar ? h('span', {}, ' · ', ar(w.meanings[0].short_ar)) : null,
-          !w ? h('div', { class: 'muted small' }, 'Not downloaded yet. It will load when you are online.') : h('div', { class: 'muted small' }, w.meanings[0]?.def_en.slice(0, 80))),
+          !w ? h('div', { class: 'muted small' }, 'Not downloaded yet. It will load when you are online.') : h('div', { class: 'muted small' }, w.meanings[0]?.def_en.slice(0, 80)), h('div', { class: 'muted small due-txt' }, fmtDue(st))),
         h('div', { class: 'row gap wrap' }, h('button', { class: 'icon-btn', 'aria-label': 'Listen to ' + t, onclick: () => speak(t, 'us', w?.audio || {}) }, '🔊'),
           h('button', { class: 'btn pill status ' + (isLearned ? 'learned' : 'learning'), 'aria-label': `Status of ${t}: ${isLearned ? 'Learned' : 'Learning'}. Tap to change`, onclick: async () => { await setStatus(t, isLearned ? 'learning' : 'learned'); draw(); } }, isLearned ? '🟢 Learned' : '🟡 Learning'),
           h('button', { class: 'icon-btn', 'aria-label': 'Remove ' + t + ' from list', onclick: async () => { await removeTermFromList(cur.id, t); draw(); } }, '✕'))));
