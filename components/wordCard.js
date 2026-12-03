@@ -3,7 +3,7 @@ import { h, ar, clear, spinner, notice } from '../js/dom.js';
 import { speak } from '../services/speechService.js';
 import { TYPE_LABELS } from '../services/phraseClassifier.js';
 import { fillArabic, saveEntry } from '../services/dictionaryService.js';
-import { findMainImage, searchPhotos, saveImageLocally, saveBlobLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
+import { findMainImage, searchPhotos, meaningHint, saveImageLocally, saveBlobLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
 import { generateAiImage, buildAiPrompt, aiSeed } from '../services/aiImageService.js';
 import { isOnline } from '../services/network.js';
 import { getSettings, saveSettings, getNote, saveNote, listsContaining, getState, setStatus, bus, fmtDue } from '../js/store.js';
@@ -130,7 +130,7 @@ async function openGallery(entry, onChanged) {
   if (!isOnline()) { status.append(notice('Finding new photos needs an internet connection. Your saved photos are still available below.', 'warn')); return; }
   status.append(spinner('Finding photos...'));
   try {
-    const photos = await searchPhotos(entry.term, { limit: 12 }); clear(status);
+    const photos = await searchPhotos(entry.term, { limit: 12, hint: meaningHint(entry.term, entry.meanings?.[0]?.def_en) }); clear(status);
     if (!photos.length) { status.append(notice('No results found.')); return; }
     status.append(h('p', { class: 'muted small' }, 'Best matches first. Tap a photo to use it as the main picture.'));
     for (const p of photos) grid.append(h('button', { class: 'thumb-btn', 'aria-label': 'Use this photo (by ' + p.credit + ')', onclick: async () => {
