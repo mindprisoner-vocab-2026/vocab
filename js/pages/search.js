@@ -6,6 +6,7 @@ import { searchForm } from './home.js';
 import { parseTerms } from '../utils.js';
 import { kvGet, kvSet } from '../store.js';
 import { openAddToList } from '../../components/addToList.js';
+import { lemmaCandidates } from '../../services/lemma.js';
 import { isArabic, translateToEnglish } from '../../services/translationService.js';
 
 export async function render(host, { arg }) {
@@ -31,7 +32,12 @@ export async function render(host, { arg }) {
         banner = h('div', { class: 'ar-banner', role: 'status' }, h('div', {}, h('span', { class: 'ar', dir: 'rtl', lang: 'ar' }, t), ' \u2192 ', h('strong', {}, word)),
           tr.words.length > 1 ? h('div', { class: 'row gap wrap' }, h('span', { class: 'muted small' }, 'Not the right word? Try:'), tr.words.filter((w) => w !== word).slice(0, 4).map((w) => h('button', { class: 'badge link', type: 'button', onclick: () => searchOne(t, i, w) }, w))) : null);
       }
-      const { entry, enrich } = await lookupWord(word);
+      let normalised = null; let looked = null;
+      if (!isArabic(t) && !pick && !/\s/.test(word)) { // inflected form: show the base word (searches -> search), with a way back
+        for (const c of lemmaCandidates(word)) { try { looked = await lookupWord(c); normalised = word; word = c; break; } catch { /* not a word: try the next candidate */ } }
+      }
+      if (normalised) banner = h('div', { class: 'ar-banner', role: 'status' }, h('div', {}, 'Showing results for: ', h('strong', {}, word)), h('div', { class: 'row gap wrap' }, h('span', { class: 'muted small' }, 'Search for exactly '), h('button', { class: 'badge link', type: 'button', onclick: () => searchOne(normalised, i, normalised) }, normalised)));
+      const { entry, enrich } = looked || await lookupWord(word);
       clearTimeout(t1); clearTimeout(t2);
       if (!found.includes(entry.term)) found.push(entry.term);
       const card = renderWordCard(entry, { enrich });
