@@ -1,7 +1,7 @@
 import { setAccent } from '../services/speechService.js';
 // Domain logic on top of IndexedDB: lists, learning states, notes, settings, activity, stats, backup.
 import { dbGet, dbAll, dbPut, dbDelete, dbClear, storeNames } from './db.js';
-import { uid, todayKey, normalizeTerm } from './utils.js';
+import { uid, todayKey, normalizeTerm, rankMeanings } from './utils.js';
 
 export const bus = new EventTarget();
 export const notifyChange = () => bus.dispatchEvent(new Event('change'));
@@ -33,8 +33,8 @@ export async function addContext(term, sentence, word) {
 export async function removeContext(term, sentence) { const list = (await getContexts(term)).filter((x) => x.s !== sentence); await kvSet(ctxKey(term), list); }
 
 /* ---------- words (cached dictionary entries) ---------- */
-export const getWord = (term) => dbGet('words', normalizeTerm(term));
-export const saveWord = (entry) => dbPut('words', entry);
+export const getWord = async (term) => rankMeanings(await dbGet('words', normalizeTerm(term)));
+export const saveWord = (entry) => dbPut('words', rankMeanings(entry));
 export const getAllWords = () => dbAll('words');
 
 /* ---------- lists ---------- */
