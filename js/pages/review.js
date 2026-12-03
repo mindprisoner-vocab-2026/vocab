@@ -1,5 +1,5 @@
 import { h, clear, notice, spinner } from '../dom.js';
-import { getLists, termsOfLists, getAllStates, getSettings, saveSettings } from '../store.js';
+import { getLists, termsOfLists, getAllStates, getSettings, saveSettings, dueQueue, dueCounts } from '../store.js';
 import { buildQuestions, pickReviewTerms, REVIEW_KINDS } from '../quizEngine.js';
 import { runSession } from '../../components/quizRunner.js';
 import { speechSupported } from '../../services/speechService.js';
@@ -13,9 +13,11 @@ export async function sourceTerms(source, listIds) {
 }
 export async function startReview(host, { count, minutes, source, listIds, onExit }) {
   clear(host); host.append(spinner('Preparing your review...'));
-  const pool = await sourceTerms(source, listIds);
+  let pool;
+  if (source === 'due') pool = (await dueQueue(listIds, Math.max(1, count))).queue; else pool = await sourceTerms(source, listIds);
+  if (source === 'due' && !pool.length) { clear(host); host.append(notice('Nothing is due today. Come back tomorrow, or choose another source to practise anyway.', 'info'), h('a', { class: 'btn', href: '#/review' }, 'Back')); return; }
   if (!pool.length) { clear(host); host.append(notice('There are no words in this source yet. Add words to a list first.', 'warn'), h('a', { class: 'btn', href: '#/review' }, 'Back')); return; }
-  const terms = await pickReviewTerms(pool, Math.max(1, count));   // never more than `count`
+  const terms = source === 'due' ? pool : await pickReviewTerms(pool, Math.max(1, count));   // due queue keeps its order: due first, then new
   const qs = (await buildQuestions({ terms, kinds: REVIEW_KINDS, oneEach: true, hasAudio: speechSupported() })).slice(0, count);
   clear(host);
   if (!qs.length) { host.append(notice('These words are not saved on this device yet. Search them once while online, then review.', 'warn')); return; }
@@ -28,16 +30,19 @@ export async function render(host, { params }) {
   host.append(h('h1', {}, '🔄 Review'), area);
   if (params.auto) {
     const sc = settings.reviewSchedules.find((s) => s.id === params.auto);
-    if (sc) return startReview(area, { count: sc.count, minutes: sc.minutes, source: 'lists', listIds: sc.listIds.length ? sc.listIds : null });
+    if (sc) return startReview(area, { count: sc.count, minutes: sc.minutes, source: 'due', listIds: sc.listIds.length ? sc.listIds : null });
   }
   const countSel = h('select', { class: 'input', 'aria-label': 'Number of words' }, [10, 15, 20, 25, 30, 35].map((n) => h('option', { value: n }, n + ' words')), h('option', { value: 'custom' }, 'More (type a number)…'));
   const countCustom = h('input', { class: 'input', type: 'number', min: 1, max: 500, value: 40, hidden: true, 'aria-label': 'Custom number of words' });
   countSel.addEventListener('change', () => (countCustom.hidden = countSel.value !== 'custom'));
   const minutes = h('input', { class: 'input', type: 'number', min: 1, max: 120, value: 10, 'aria-label': 'Review duration in minutes' });
-  const sourceSel = h('select', { class: 'input', 'aria-label': 'Review source' }, h('option', { value: 'learning' }, 'All Learning Words'), h('option', { value: 'learned' }, 'All Previously Learned Words'), h('option', { value: 'lists' }, 'Specific Lists…'));
-  const listChecks = h('div', { class: 'checks', hidden: true }, lists.length ? lists.map((l) => h('label', { class: 'check-inline' }, h('input', { type: 'checkbox', value: l.id }), `${l.name} (${l.terms.length})`)) : h('span', { class: 'muted' }, 'No lists yet.'));
-  sourceSel.addEventListener('change', () => (listChecks.hidden = sourceSel.value !== 'lists'));
-  if (params.list) { sourceSel.value = 'lists'; listChecks.hidden = false; listChecks.querySelectorAll('input').forEach((i) => (i.checked = i.value === params.list)); }
+  const sourceSel = h('select', { class: 'input', 'aria-label': 'Review source' }, h('option', { value: 'due' }, 'Due today (spaced repetition)'), h('option', { value: 'learning' }, 'All Learning Words'), h('option', { value: 'learned' }, 'All Previously Learned Words'), h('option', { value: 'lists' }, 'Specific Lists…'));
+  const listChecks = h('div', { class: 'checks', hidden: true }, lists.length ? lists.map((l) => h('label', { class: 'check-inline' }, h('input', { type: 'checkbox', value: l.id }), h('span', { class: 'dueLbl', 'data-id': l.id }, `${l.name} (${l.terms.length})`))) : h('span', { class: 'muted' }, 'No lists yet.'));
+  sourceSel.addEventListener('change', () => (listChecks.hidden = !['lists', 'due'].includes(sourceSel.value)));
+  listChecks.prepend(h('p', { class: 'muted small' }, 'Tick the lists you want. None ticked = all your lists.'));
+  (async () => { for (const l of lists) { const c = await dueCounts([l.id]); const e = listChecks.querySelector(`.dueLbl[data-id="${l.id}"]`); if (e) e.textContent = `${l.name} (${l.terms.length}) · ${c.due} due · ${c.fresh} new`; } })();
+  sourceSel.value = 'due'; listChecks.hidden = false;
+  if (params.list) { sourceSel.value = 'due'; listChecks.hidden = false; listChecks.querySelectorAll('input').forEach((i) => (i.checked = i.value === params.list)); }
   const err = h('div', {});
   const getCount = () => Math.max(1, Math.min(500, +(countSel.value === 'custom' ? countCustom.value : countSel.value) || 10));
   const chosen = () => [...listChecks.querySelectorAll('input:checked')].map((i) => i.value);
@@ -45,8 +50,8 @@ export async function render(host, { params }) {
     h('label', {}, 'Review source', sourceSel), listChecks,
     h('button', { class: 'btn primary wide big', onclick: () => {
       clear(err); if (sourceSel.value === 'lists' && !chosen().length) { err.append(notice('Choose at least one list.', 'warn')); return; }
-      startReview(area, { count: getCount(), minutes: Math.max(1, +minutes.value || 10), source: sourceSel.value, listIds: sourceSel.value === 'lists' ? chosen() : null });
-    } }, 'Start Review'), err, h('p', { class: 'muted small' }, 'The session ends when the word count or the time is reached, whichever comes first. Words you miss often appear more.'));
+      startReview(area, { count: getCount(), minutes: Math.max(1, +minutes.value || 10), source: sourceSel.value, listIds: ['lists', 'due'].includes(sourceSel.value) && chosen().length ? chosen() : null });
+    } }, 'Start Review'), err, h('p', { class: 'muted small' }, 'The session ends when the word count or the time is reached, whichever comes first. “Due today” shows the words your schedule says it is time to see, then new words. Quiz answers update the same schedule.'));
   area.append(setup, await scheduleCard(lists, settings));
   if (params.list) { /* preselected list: user taps Start */ }
 }
