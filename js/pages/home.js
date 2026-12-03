@@ -17,7 +17,7 @@ export async function render(host) {
       h('p', { class: 'muted' }, 'Search one word, several words separated by commas, or a phrase like “look after”. You can also type an Arabic word.'), searchForm(),
       h('div', { class: 'nav-grid' }, nav('#/scan', '📷 Scan Words'), nav('#/lists', '⭐ My Lists'), nav('#/quiz', '🧠 Quiz'), nav('#/review', '🔄 Review'), nav('#/progress', '📊 Progress'))),
     h('section', { class: 'card' }, h('h2', {}, '🔥 Today'), h('div', { class: 'row gap wrap' },
-      h('span', { class: 'badge big' }, `Streak: ${stats.streak} day${stats.streak === 1 ? '' : 's'}`), h('span', { class: 'badge big' }, `Learning: ${stats.learning}`), h('span', { class: 'badge big' }, `Learned: ${stats.learned}`))),
+      h('span', { class: 'badge big' }, `Streak: ${stats.streak} day${stats.streak === 1 ? '' : 's'}`), h('a', { class: 'badge big due-badge', href: '#/review' }, `Due today: ${stats.due}`), h('span', { class: 'badge big' }, `Learning: ${stats.learning}`), h('span', { class: 'badge big' }, `Learned: ${stats.learned}`))),
     recent.length ? h('section', { class: 'card' }, h('h2', {}, 'Recent searches'), h('div', { class: 'row gap wrap' }, recent.slice(0, 10).map((t) => h('a', { class: 'badge link', href: '#/word/' + encodeURIComponent(t) }, t)))) : null,
     h('section', { class: 'card' }, h('h2', {}, 'Try these'), h('div', { class: 'row gap wrap' }, SUGGESTIONS.map((t) => h('a', { class: 'badge link', href: '#/search/' + encodeURIComponent(t) }, t)))),
     h('p', { class: 'muted small center' }, 'Tip: press “/” anywhere to jump to search.'));
