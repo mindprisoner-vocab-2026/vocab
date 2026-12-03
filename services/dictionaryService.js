@@ -5,7 +5,7 @@ import { fetchJson } from './config.js';
 import { OfflineError, NotFoundError, isOnline } from './network.js';
 import { classifyTerm } from './phraseClassifier.js';
 import { fetchExamples } from './exampleService.js';
-import { translateToArabic } from './translationService.js';
+import { translateToArabic, arabicForMeanings } from './translationService.js';
 import { getWord, saveWord } from '../js/store.js';
 import { normalizeTerm } from '../js/utils.js';
 
@@ -82,7 +82,7 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
 export async function lookupWord(rawTerm, { force = false } = {}) {
   const term = normalizeTerm(rawTerm);
   if (!term) throw new NotFoundError('Please type a word or phrase.');
-  if (!force) { const cached = await getWord(term); if (cached) return { entry: cached, fromCache: true, enrich: cached.arabicPending && isOnline() ? enrichEntry(cached) : Promise.resolve(cached) }; }
+  if (!force) { const cached = await getWord(term); if (cached) return { entry: cached, fromCache: true, enrich: (cached.arabicPending || cached.arV !== 2) && isOnline() ? enrichEntry(cached) : Promise.resolve(cached) }; }
   const local = await builtInEntry(term);
   if (local) { const e = { ...local, term, type: local.type || classifyTerm(term), cachedAt: Date.now() }; await saveWord(e); return { entry: e, fromCache: false, enrich: Promise.resolve(e) }; }
   if (!isOnline()) throw new OfflineError();
@@ -118,16 +118,20 @@ async function enrichEntry(entry) {
 // Adds Arabic (short meaning + explanation + example translations). Cached; safe to call repeatedly.
 export async function fillArabic(entry, { onlyCommon = false } = {}) {
   if (!isOnline()) return entry;
-  const wordAr = entry.translation_ar || (entry.translation_ar = await translateToArabic(entry.term));
+  if (entry.arV !== 2) { // new, sense-aware Arabic: replaces any older one-word-fits-all translation
+    const multi = /\s/.test(entry.term.trim());
+    const glosses = multi ? entry.meanings.map((m, i) => (i === 0 ? m.short_ar : '')) : await arabicForMeanings(entry.term, entry.meanings);
+    if (multi && glosses[0] === '' && entry.meanings.length) glosses[0] = await translateToArabic(entry.term); // phrases: one whole-phrase translation for the first meaning
+    if (glosses) { entry.meanings.forEach((m, i) => { m.short_ar = glosses[i] || ''; }); entry.translation_ar = glosses.find(Boolean) || ''; entry.arV = 2; }
+  }
   const targets = entry.meanings.filter((m) => (!onlyCommon || m.common));
   await Promise.all(targets.map(async (m) => {
     const tasks = [];
     if (!m.def_ar) tasks.push(translateToArabic(m.def_en).then((v) => (m.def_ar = v)));
-    if (!m.short_ar) { const first = entry.meanings.indexOf(m) === 0; tasks.push(first || !m.synonyms?.length ? Promise.resolve(m.short_ar = wordAr) : translateToArabic(m.synonyms[0]).then((v) => (m.short_ar = v || wordAr))); }
     for (const ex of m.examples) if (!ex.ar) tasks.push(translateToArabic(ex.en).then((v) => (ex.ar = v)));
     await Promise.all(tasks);
   }));
-  entry.arabicPending = entry.meanings.some((m) => m.common && (!m.def_ar || !m.short_ar));
+  entry.arabicPending = entry.arV !== 2 || entry.meanings.some((m) => m.common && !m.def_ar);
   return entry;
 }
 export async function saveEntry(entry) { await saveWord(entry); }
