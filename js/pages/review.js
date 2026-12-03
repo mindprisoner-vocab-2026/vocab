@@ -16,14 +16,14 @@ export async function startReview(host, { count, minutes, source, listIds, onExi
   clear(host); host.append(spinner('Preparing your review...'));
   let pool;
   if (source === 'due') pool = (await dueQueue(listIds, Math.max(1, count))).queue; else pool = await sourceTerms(source, listIds);
-  if (source === 'due' && !pool.length) { clear(host); host.append(notice('Nothing is due today. Come back tomorrow, or choose another source to practise anyway.', 'info'), h('a', { class: 'btn', href: '#/review' }, 'Back')); return; }
-  if (!pool.length) { clear(host); host.append(notice('There are no words in this source yet. Add words to a list first.', 'warn'), h('a', { class: 'btn', href: '#/review' }, 'Back')); return; }
+  if (source === 'due' && !pool.length) { clear(host); host.append(notice('Nothing is due today. Come back tomorrow, or choose another source to practise anyway.', 'info'), h('a', { class: 'btn', href: '#/quiz' }, 'Back')); return; }
+  if (!pool.length) { clear(host); host.append(notice('There are no words in this source yet. Add words to a list first.', 'warn'), h('a', { class: 'btn', href: '#/quiz' }, 'Back')); return; }
   const terms = source === 'due' ? pool : await pickReviewTerms(pool, Math.max(1, count));   // due queue keeps its order: due first, then new
   const qs = (await buildQuestions({ terms, kinds: REVIEW_KINDS, oneEach: true, hasAudio: speechSupported() })).slice(0, count);
   clear(host);
   if (!qs.length) { host.append(notice('These words are not saved on this device yet. Search them once while online, then review.', 'warn')); return; }
-  const sub = h('div', {}); host.append(h('p', { class: 'muted' }, `Review: ${qs.length} words · up to ${minutes} min`), sub);
-  runSession(sub, qs, { kind: 'review', title: 'Review', timeLimitSec: minutes * 60, listIds, onExit: onExit || (() => { location.hash = '#/progress'; }) });
+  const sub = h('div', {}); host.append(h('p', { class: 'muted' }, minutes ? `Practice: ${qs.length} words · up to ${minutes} min` : `Practice: ${qs.length} words`), sub);
+  runSession(sub, qs, { kind: 'review', title: 'Practice', timeLimitSec: minutes ? minutes * 60 : 0, listIds, onExit: onExit || (() => { location.hash = '#/progress'; }) });
 }
 
 export async function render(host, { params }) {
@@ -57,7 +57,7 @@ export async function render(host, { params }) {
   if (params.list) { /* preselected list: user taps Start */ }
 }
 
-async function scheduleCard(lists, settings) {
+export async function scheduleCard(lists, settings) {
   const box = h('div', { class: 'card' });
   const draw = async () => {
     const s = await getSettings(); clear(box); box.append(h('h2', {}, [icon('clock'), 'Daily Review']), h('p', { class: 'muted small' }, 'You will see “It’s time for your vocabulary review!” inside the app at the chosen time (the app must be open).'));
