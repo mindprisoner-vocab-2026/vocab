@@ -14,8 +14,8 @@ const routes = {
   lists: () => import('./pages/lists.js').then((m) => m.render),
   list: () => import('./pages/lists.js').then((m) => m.renderDetail),
   scan: () => import('./pages/scan.js').then((m) => m.render),
-  quiz: () => import('./pages/quiz.js').then((m) => m.render),
-  review: () => import('./pages/review.js').then((m) => m.render),
+  quiz: () => import('./pages/practice.js').then((m) => m.render),
+  review: () => import('./pages/practice.js').then((m) => m.render),
   progress: () => import('./pages/progress.js').then((m) => m.render),
   settings: () => import('./pages/settings.js').then((m) => m.render),
 };
@@ -27,7 +27,7 @@ export function parseHash() {
 }
 async function route() {
   const token = ++renderToken; const { name, arg, params } = parseHash(); const host = main();
-  document.querySelectorAll('nav.tabs a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href').slice(2).split('/')[0] === (name === 'list' ? 'lists' : name === 'word' ? '' : name)));
+  document.querySelectorAll('nav.tabs a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href').slice(2).split('/')[0] === (name === 'list' ? 'lists' : name === 'word' ? '' : name === 'review' ? 'quiz' : name)));
   clear(host); const loader = routes[name]; if (!loader) { host.append(notice('Page not found.', 'error'), h('a', { class: 'btn', href: '#/' }, 'Go home')); return; }
   host.append(spinner('Loading...'));
   try {
