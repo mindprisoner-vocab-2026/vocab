@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#4f7cff">
+  <meta name="theme-color" content="#2f5bd8">
   <meta name="description" content="Vocabulary Learning App: search, scan, practise, review and remember English words. Works offline. No account.">
   <title>Vocabulary Learning App</title>
   <link rel="manifest" href="./manifest.webmanifest">
@@ -15,15 +15,15 @@
   <a class="skip" href="#app">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="#/" aria-label="Vocabulary app home"><img src="./icons/icon.svg" alt="" width="28" height="28"> <span>Vocab</span></a>
-    <span id="net-status" class="net on" role="status" aria-live="polite">● Online</span>
-    <a class="icon-btn" href="#/settings" aria-label="Settings and backup">⚙️</a>
+    <span id="net-status" class="net on" role="status" aria-live="polite">Online</span>
+    <a class="icon-btn" href="#/settings" aria-label="Settings and backup"><i data-i="settings"></i></a>
   </header>
   <div id="counter" class="counter" role="region" aria-label="Learning counter"></div>
   <div id="offline-banner" class="offline-banner" role="status" hidden>You are offline. Saved words, lists, quizzes and review still work. New searches and photos need internet.</div>
   <div id="reminder" class="reminder" role="alert" hidden></div>
   <main id="app" tabindex="-1"><noscript>This app needs JavaScript.</noscript></main>
   <nav class="tabs" aria-label="Main">
-    <a href="#/">🏠<span>Home</span></a><a href="#/scan">📷<span>Scan</span></a><a href="#/lists">⭐<span>Lists</span></a><a href="#/quiz">🧠<span>Quiz</span></a><a href="#/review">🔄<span>Review</span></a><a href="#/progress">📊<span>Progress</span></a>
+    <a href="#/"><i data-i="home"></i><span>Home</span></a><a href="#/scan"><i data-i="camera"></i><span>Scan</span></a><a href="#/lists"><i data-i="star"></i><span>Lists</span></a><a href="#/quiz"><i data-i="quiz"></i><span>Quiz</span></a><a href="#/review"><i data-i="refresh"></i><span>Review</span></a><a href="#/progress"><i data-i="chart"></i><span>Progress</span></a>
   </nav>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <script type="module" src="./js/app.js"></script>
