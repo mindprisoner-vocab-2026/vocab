@@ -12,6 +12,8 @@ export function lemmaCandidates(raw) {
   if (/ied$/.test(w)) add(w.slice(0, -3) + 'y');
   if (/ing$/.test(w) && w.length > 5) { const b = w.slice(0, -3); if (/(.)\1$/.test(b) && !/(ll|ss|zz)$/.test(b)) add(b.slice(0, -1)); if (CVC.test(b)) add(b + 'e'); add(b); add(b + 'e'); }
   if (/ed$/.test(w) && w.length > 4) { const b = w.slice(0, -2); if (/(.)\1$/.test(b) && !/(ll|ss|zz)$/.test(b)) add(b.slice(0, -1)); if (CVC.test(b)) add(b + 'e'); add(b); add(w.slice(0, -1)); add(b + 'e'); }
-  if (/(er|est)$/.test(w) && w.length > 4) { const b = w.replace(/(er|est)$/, ''); add(b); add(b + 'e'); if (/(.)\1$/.test(b)) add(b.slice(0, -1)); if (/i$/.test(b)) add(b.slice(0, -1) + 'y'); }
+  // Comparatives: only the unambiguous shapes (happier -> happy, bigger -> big). Plain -er/-est words (reader, water, forest) are never stripped.
+  if (/(ier|iest)$/.test(w) && w.length > 5) add(w.replace(/(ier|iest)$/, 'y'));
+  else if (/(er|est)$/.test(w) && w.length > 5) { const b = w.replace(/(er|est)$/, ''); if (/([^aeiourlsz])\1$/.test(b)) add(b.slice(0, -1)); }
   return out;
 }
