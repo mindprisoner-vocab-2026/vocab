@@ -3,7 +3,7 @@
 export const SERVICE_CONFIG = {
   dictionary: 'freeDictionary',   // swap provider here (see services/dictionaryService.js)
   translation: 'myMemory',        // free, keyless, rate-limited
-  photos: ['wikimedia', 'openverse'], // keyless; add 'proxy' to use Unsplash/Pexels via your proxy
+  photos: ['wikimedia', 'openverse'], // keyless; add 'proxy' to use Unsplash via your proxy
   ai: 'proxy',                    // 'proxy' => disabled until a proxy URL is set in Settings
   requestTimeoutMs: 7000,
 };
@@ -16,3 +16,6 @@ export async function fetchJson(url, opts = {}) {
     return await res.json();
   } finally { clearTimeout(t); }
 }
+
+// Default photo proxy (Cloudflare Worker holding the Unsplash key). Not a secret. Settings can override it.
+export const DEFAULT_PHOTO_PROXY = 'https://vocab-photos.beinglost2.workers.dev';
