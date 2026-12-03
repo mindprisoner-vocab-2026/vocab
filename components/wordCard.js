@@ -45,6 +45,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
       h('button', { class: 'btn pill', 'aria-pressed': accent === 'uk', onclick: () => set('uk') }, 'British'));
   }
 
+  const CRUDE = /f+u+c+k|shit|cunt|\bdick|\bcock|pussy|bitch|bastard|\bass(hole)?\b|\barse|piss|whore|slut|prick|twat|wank|bollock|nigg|\bfag|retard|bugger/i;
   function meaningBlock(m, i) {
     const isFirst = m === (entry.meanings.find((x) => x.common) || entry.meanings[0]); // its Arabic + English are already in the summary above
     return h('section', { class: 'meaning', 'aria-label': 'Meaning ' + (i + 1) },
@@ -55,7 +56,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
       m.examples.length ? h('div', { class: 'examples' }, h('div', { class: 'lbl' }, 'Examples'), m.examples.map((ex) => h('div', { class: 'example' },
         h('button', { class: 'icon-btn', 'aria-label': 'Listen to example', onclick: () => speak(ex.en, accent, {}) }, icon('volume')),
         h('div', {}, h('div', { class: 'ex-en' }, ex.en), ex.ar ? h('div', { class: 'ex-ar' }, ar(ex.ar)) : null)))) : h('p', { class: 'muted small' }, 'No example available for this meaning.'),
-      m.synonyms?.length ? h('p', { class: 'muted small' }, 'Similar: ' + m.synonyms.join(', ')) : null);
+      (() => { const syn = (m.synonyms || []).filter((x) => !CRUDE.test(x)); return syn.length ? h('p', { class: 'muted small' }, 'Similar: ' + syn.join(', ')) : null; })());
   }
 
   function draw() {
@@ -72,9 +73,9 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
       listenButtons(),
       h('figure', { class: 'hero-img' }, h('img', { src: imgUrl || placeholderImage(entry.term), alt: 'Picture for ' + entry.term, class: imgUrl ? 'zoomable' : '', title: imgUrl ? 'Tap to enlarge' : '', onclick: imgUrl ? () => openLightbox(imgUrl, entry.term, entry.mainImage?.credit) : null }),
         h('figcaption', { class: 'muted small' }, imgUrl && entry.mainImage ? 'Photo: ' + (entry.mainImage.credit || entry.mainImage.source || '') : (isOnline() ? 'No photo found for this word yet.' : 'Offline: photos need a connection.'))),
-      h('div', { class: 'row gap wrap' },
-        h('button', { class: 'btn', onclick: () => openGallery(entry, () => { imgUrl = null; ensureImage(); }) }, [icon('camera'), 'More Photos']),
-        h('button', { class: 'btn', onclick: () => openAi(entry, () => { imgUrl = null; ensureImage(); }) }, [icon('sparkles'), 'AI Image'])),
+      (() => { const d = h('details', { class: 'more-menu pic-menu' }, h('summary', { class: 'link-btn' }, [icon('camera'), 'Change picture']),
+        h('div', { class: 'menu' }, h('button', { type: 'button', onclick: () => { d.open = false; openGallery(entry, () => { imgUrl = null; ensureImage(); }); } }, [icon('camera'), 'More photos']),
+          h('button', { type: 'button', onclick: () => { d.open = false; openAi(entry, () => { imgUrl = null; ensureImage(); }); } }, [icon('sparkles'), 'AI image']))); return d; })(),
       first ? h('div', { class: 'summary' },
         first.short_ar ? h('div', { class: 'short-ar big' }, ar(first.short_ar)) : null,
         h('p', { class: 'en-def' }, h('span', { class: 'lbl' }, 'English Explanation'), first.def_en),
