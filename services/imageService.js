@@ -1,6 +1,6 @@
 // Photos. Provider chain; each provider: { name, needsKey, search(term, {limit}) -> [{url,thumb,credit,source}] }.
 // Wikimedia works with no key. Unsplash/Pexels must go through YOUR proxy (keys stay server-side) - see server/proxy-example.
-import { fetchJson, SERVICE_CONFIG } from './config.js';
+import { fetchJson, SERVICE_CONFIG, DEFAULT_PHOTO_PROXY } from './config.js';
 import { requireOnline } from './network.js';
 import { getSettings, kvGet } from '../js/store.js';
 import { dbGet, dbPut } from '../js/db.js';
@@ -64,10 +64,10 @@ const providers = {
   proxy: {
     name: 'Your photo proxy (Unsplash/Pexels)', needsKey: true,
     async search(term, { limit = 12 } = {}) {
-      const { photoProxyUrl } = await getSettings();
+      const photoProxyUrl = await proxyUrl();
       if (!photoProxyUrl) return [];
       const json = await fetchJson(photoProxyUrl.replace(/\/$/, '') + '/photos?q=' + encodeURIComponent(term) + '&limit=' + limit);
-      return (json.results || []).map((r) => ({ url: r.url, thumb: r.thumb || r.url, credit: r.credit || '', source: r.source || 'proxy', title: r.title || term, tags: r.tags || [term] }));
+      return (json.results || []).map((r) => ({ url: r.url, thumb: r.thumb || r.url, credit: r.credit || '', source: r.source || 'proxy', title: r.title || term, tags: r.tags || [term], download: r.download || '' }));
     },
   },
 };
@@ -79,14 +79,14 @@ export function placeholderImage() { // quiet neutral placeholder: no word, no p
 }
 export async function searchPhotos(term, opts = {}) {
   requireOnline('Finding new photos');
-  const ids = SERVICE_CONFIG.photos.concat((await getSettings()).photoProxyUrl && !SERVICE_CONFIG.photos.includes('proxy') ? ['proxy'] : []);
+  const ids = SERVICE_CONFIG.photos.concat((await proxyUrl()) && !SERVICE_CONFIG.photos.includes('proxy') ? ['proxy'] : []);
   const q = opts.hint ? term + ' ' + opts.hint : term;
   const r1 = await searchPhotosRaw(term, q, ids, opts);
   if (opts.hint && r1.length < 3) { const r2 = await searchPhotosRaw(term, term, ids, opts).catch(() => []); return r1.concat(r2.filter((x) => !r1.some((y) => y.url === x.url))).slice(0, opts.limit || 12); }
   return r1;
 }
 // Hint = up to 2 meaningful words from the meaning, e.g. bank -> "financial institution".
-const HSTOP = new Set('a an the of or and to in on at for with by from that which who whom whose is are be being been as it its this these those one any some something someone especially usually typically often used use using very more most than into over under about'.split(' '));
+const HSTOP = new Set('a an the of or and to in on at for with by from that which who whom whose is are be being been as it its this these those one any some something someone where when what while there their they them have has had does done made make makes holds hold especially usually typically often used use using very more most than into over under about'.split(' '));
 export function meaningHint(term, def) {
   const t = String(term || '').toLowerCase();
   return String(def || '').toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z]+/).filter((w) => w.length > 3 && !HSTOP.has(w) && !t.includes(w)).slice(0, 2).join(' ');
@@ -143,3 +143,5 @@ export async function getDistractorImages(n, exclude = []) {
   }
   return out;
 }
+
+async function proxyUrl() { const u = ((await getSettings()).photoProxyUrl || '').trim(); return u || DEFAULT_PHOTO_PROXY; }
