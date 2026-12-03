@@ -2,10 +2,31 @@ import { h } from '../dom.js';
 import { kvGet, getStats } from '../store.js';
 import { parseTerms } from '../utils.js';
 
+// Optional voice input (Web Speech API). English / Arabic toggle; always stops itself; clear message when the browser has no support.
+function voiceButton(input, submit) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let lang = 'en-US'; let rec = null; let timer;
+  const note = h('div', { class: 'voice-note muted small', role: 'status', 'aria-live': 'polite' });
+  const mic = h('button', { class: 'btn big mic-btn', type: 'button', 'aria-label': 'Speak a word' }, 'Mic');
+  const tog = h('button', { class: 'btn big lang-toggle', type: 'button', 'aria-label': 'Voice language: English. Tap to switch to Arabic' }, 'EN');
+  const stop = () => { clearTimeout(timer); try { rec?.stop(); } catch { /* already stopped */ } rec = null; mic.classList.remove('listening'); mic.textContent = 'Mic'; };
+  tog.onclick = () => { lang = lang === 'en-US' ? 'ar-EG' : 'en-US'; tog.textContent = lang === 'en-US' ? 'EN' : 'عربي'; tog.setAttribute('aria-label', 'Voice language: ' + (lang === 'en-US' ? 'English. Tap to switch to Arabic' : 'Arabic. Tap to switch to English')); };
+  mic.onclick = () => {
+    if (!SR) { note.textContent = 'Voice input is not supported in this browser. Try Chrome on Android, or type the word.'; return; }
+    if (rec) { stop(); note.textContent = ''; return; }
+    rec = new SR(); rec.lang = lang; rec.interimResults = true; rec.maxAlternatives = 1; let got = '';
+    rec.onstart = () => { mic.classList.add('listening'); mic.textContent = 'Listening…'; note.textContent = lang === 'en-US' ? 'Listening… say the word' : 'بسمعك… قول الكلمة'; };
+    rec.onresult = (e) => { got = [...e.results].map((r) => r[0].transcript).join(' ').trim(); input.value = got; };
+    rec.onerror = (e) => { stop(); note.textContent = e.error === 'not-allowed' ? 'Microphone permission is blocked. Allow it in the browser settings.' : e.error === 'no-speech' ? 'I did not hear anything. Tap the mic and try again.' : 'Voice input failed. Please type the word.'; };
+    rec.onend = () => { const t = got; stop(); if (t) { note.textContent = ''; submit(); } };
+    try { rec.start(); timer = setTimeout(stop, 12000); } catch { stop(); note.textContent = 'Could not start the microphone.'; }
+  };
+  window.addEventListener('pagehide', stop);
+  const wrap = h('span', { class: 'voice-wrap' }, mic, tog, note); return wrap;
+}
 export function searchForm(initial = '') {
   const input = h('input', { id: 'search-input', class: 'input search-input', type: 'search', value: initial, placeholder: 'Search in English or Arabic... ابحث بالعربي', 'aria-label': 'Search for a word or phrase', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const form = h('form', { class: 'search-form', role: 'search', onsubmit: (e) => { e.preventDefault(); const t = parseTerms(input.value); if (!t.length) { input.focus(); return; } location.hash = '#/search/' + encodeURIComponent(t.join(', ')); } },
-    input, h('button', { class: 'btn primary big', type: 'submit' }, '🔍 Search'));
+    input, voiceButton(input, () => form.requestSubmit()), h('button', { class: 'btn primary big', type: 'submit' }, '🔍 Search'));
   return form;
 }
 const SUGGESTIONS = ['look after', 'take care of', 'make a decision', 'break the ice', 'give up', 'resilient', 'journey', 'borrow, lend, owe'];
