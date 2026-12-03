@@ -62,27 +62,63 @@ export async function termsOfLists(ids) {
   return [...set];
 }
 
-/* ---------- learning state ---------- */
+/* ---------- learning state + spaced repetition (SM-2 style) ---------- */
+// One memory state per word, shared by Review and Quiz: ease, interval (days), due (timestamp), reps, lapses.
+const DAY = 864e5;
+export const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime(); };
 export async function ensureState(term) {
   let s = await dbGet('states', term);
-  if (!s) { s = { term, status: 'learning', streak: 0, right: 0, wrong: 0, addedAt: Date.now(), lastReviewed: 0, learnedAt: 0 }; await dbPut('states', s); }
+  if (!s) { s = { term, status: 'learning', streak: 0, right: 0, wrong: 0, addedAt: Date.now(), lastReviewed: 0, learnedAt: 0, ease: 2.5, interval: 0, due: Date.now(), reps: 0, lapses: 0 }; await dbPut('states', s); }
+  else if (s.ease === undefined) { // older saved word: start its schedule from what it already knows
+    s.ease = 2.5; s.reps = s.status === 'learned' ? 3 : Math.min(s.streak || 0, 2); s.lapses = 0;
+    s.interval = s.status === 'learned' ? 7 : 0; s.due = s.lastReviewed ? s.lastReviewed + Math.max(s.interval, 1) * DAY : Date.now(); await dbPut('states', s);
+  }
   return s;
 }
 export const getState = (term) => dbGet('states', term);
 export const getAllStates = () => dbAll('states');
+export const isNewState = (s) => !s || (!s.lastReviewed && !s.reps);
+export const isDueState = (s, end = endOfToday()) => !!s && !isNewState(s) && (s.due ?? 0) <= end;
+export function fmtDue(s) {
+  if (!s || isNewState(s)) return 'New: not reviewed yet';
+  const d = new Date(s.due); const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / DAY);
+  if (days <= 0) return 'Due today'; if (days === 1) return 'Next review: tomorrow';
+  return 'Next review: ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' (in ' + days + ' days)';
+}
 export async function setStatus(term, status) {
   const s = await ensureState(term); s.status = status; s.streak = 0;
   s.learnedAt = status === 'learned' ? Date.now() : 0;
+  if (status === 'learned') { s.reps = Math.max(s.reps, 3); s.interval = Math.max(s.interval, 21); s.due = Date.now() + s.interval * DAY; s.lastReviewed = s.lastReviewed || Date.now(); }
+  else { s.interval = 0; s.due = Date.now(); }
   await dbPut('states', s); notifyChange(); return s;
 }
-// Called after every quiz/review answer. Learning -> Learned after N correct in a row; a miss on a Learned word moves it back.
-export async function recordAnswer(term, correct) {
-  const settings = await getSettings(); const s = await ensureState(term);
-  s.lastReviewed = Date.now();
-  if (correct) { s.right++; s.streak++; if (s.status === 'learning' && s.streak >= settings.learnThreshold) { s.status = 'learned'; s.learnedAt = Date.now(); s.streak = 0; } }
-  else { s.wrong++; s.streak = 0; if (s.status === 'learned') { s.status = 'learning'; s.learnedAt = 0; } }
-  await dbPut('states', s); return s;
+// Called after every quiz/review answer (the single place the schedule changes).
+// Right: interval 1d -> 3d -> x ease; ease +0.05. Wrong: lapse, ease -0.2, back to 10 minutes from now. A quick (same-day) repeat right answer does not stack growth.
+export async function recordAnswer(term, correct, grade) {
+  const settings = await getSettings(); const s = await ensureState(term); const now = Date.now();
+  const early = s.reps > 0 && s.due > endOfToday(); // answered before it was due: counts, but grows more gently
+  s.lastReviewed = now;
+  if (correct) {
+    s.right++; s.streak++; s.reps++;
+    let iv = s.reps === 1 ? 1 : s.reps === 2 ? 3 : Math.round((s.interval || 1) * s.ease * (grade === 'easy' ? 1.3 : 1));
+    if (early) iv = Math.max(s.interval, Math.round(iv * 0.5)); if (iv < s.interval) iv = s.interval;
+    s.ease = Math.min(3, +(s.ease + 0.05).toFixed(2)); s.interval = iv; s.due = now + iv * DAY;
+    if (s.status === 'learning' && s.streak >= settings.learnThreshold) { s.status = 'learned'; s.learnedAt = now; s.streak = 0; }
+  } else {
+    s.wrong++; s.streak = 0; s.lapses++; s.reps = 0; s.ease = Math.max(1.3, +(s.ease - 0.2).toFixed(2)); s.interval = 0; s.due = now + 10 * 60e3;
+    if (s.status === 'learned') { s.status = 'learning'; s.learnedAt = 0; }
+  }
+  await dbPut('states', s); notifyChange(); return s;
 }
+// Due queue: due words first (most overdue first), then new words, limited to `count`. listIds null = all lists.
+export async function dueQueue(listIds, count = 1e9) {
+  const terms = await termsOfLists(listIds && listIds.length ? listIds : null); const end = endOfToday();
+  const rows = await Promise.all(terms.map(async (t) => ({ t, s: await ensureState(t).catch(() => null) })));
+  const due = rows.filter((r) => isDueState(r.s, end)).sort((a, b) => a.s.due - b.s.due).map((r) => r.t);
+  const fresh = rows.filter((r) => isNewState(r.s)).map((r) => r.t);
+  return { due, fresh, queue: due.concat(fresh).slice(0, count) };
+}
+export async function dueCounts(listIds) { const q = await dueQueue(listIds); return { due: q.due.length, fresh: q.fresh.length }; }
 
 /* ---------- notes ---------- */
 export const getNote = async (term) => (await dbGet('notes', term))?.text || '';
@@ -110,8 +146,10 @@ export async function getCounts() {
   for (const t of inList) (byTerm.get(t)?.status === 'learned') ? learned++ : learning++;
   const perList = lists.map((l) => ({ id: l.id, name: l.name, count: l.terms.length,
     learned: l.terms.filter((t) => byTerm.get(t)?.status === 'learned').length,
-    learning: l.terms.filter((t) => byTerm.get(t)?.status !== 'learned').length }));
-  return { learning, learned, perList };
+    learning: l.terms.filter((t) => byTerm.get(t)?.status !== 'learned').length,
+    due: l.terms.filter((t) => isDueState(byTerm.get(t))).length, fresh: l.terms.filter((t) => isNewState(byTerm.get(t))).length }));
+  const end = endOfToday(); const due = [...inList].filter((t) => isDueState(byTerm.get(t), end)).length;
+  return { learning, learned, perList, due };
 }
 export async function getStats() {
   const [counts, results, activity, states] = await Promise.all([getCounts(), dbAll('results'), dbAll('activity'), getAllStates()]);
