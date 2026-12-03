@@ -6,25 +6,58 @@ import { getSettings, kvGet } from '../js/store.js';
 import { dbGet, dbPut } from '../js/db.js';
 
 const IMG_RE = /\.(jpe?g|png)(\?|$)/i;
+const stripTags = (x) => String(x || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ');
+const tokens = (x) => stripTags(x).toLowerCase().replace(/\.[a-z]{3,4}$/, '').split(/[^a-z0-9]+/).filter(Boolean);
+const forms = (term) => { const w = term.toLowerCase().trim(); return [w, w + 's', w + 'es', w.replace(/y$/, 'ies')]; };
+
+/* How well does a candidate photo depict `term`? Title/tags/categories must actually contain the word; loose keyword hits score 0. */
+const UNSAFE = /\b(nude|naked|nsfw|sexy|sex|erotic|lingerie|underwear|bikini|topless|boudoir|fetish|porn|adult|escort|stripper|crossdress|satin|glamou?r|seductive|hot girls?|babe|breasts?|nipple|corpse|gore|blood|dead|murder|weapon)\b/i;
+export function scorePhoto(term, c) {
+  if (UNSAFE.test(stripTags(c.title) + ' ' + (c.tags || []).join(' ') + ' ' + (c.categories || ''))) return -100;
+  const fs = forms(term); const multi = term.includes(' ');
+  const title = tokens(c.title).join(' '); const tt = tokens(c.title);
+  let s = 0;
+  if (multi ? title.includes(term.toLowerCase()) : tt.some((t) => fs.includes(t))) s += 50;
+  if ((c.tags || []).some((t) => fs.includes(String(t).toLowerCase()))) s += 30;
+  if ((c.categories || '').toLowerCase().split(/[|;]/).some((cat) => tokens(cat).some((t) => fs.includes(t)))) s += 30;
+  if (c.photo) s += 5;
+  if (s && tt.length <= 3 && tt.filter((t) => !fs.includes(t)).length <= 1) s += 15; // title is essentially just the word
+  if (s) s -= 2 * Math.max(0, tt.length - 6);
+  return s;
+}
+
 const providers = {
+  openverse: {
+    name: 'Openverse', needsKey: false,
+    async search(term, { limit = 12 } = {}) {
+      const j = await fetchJson('https://api.openverse.org/v1/images/?mature=false&category=photograph&page_size=' + Math.min(30, limit * 2) + '&q=' + encodeURIComponent(term), { timeout: 6000 });
+      return (j.results || []).map((r) => ({ url: r.thumbnail || r.url, thumb: r.thumbnail || r.url, credit: ((r.creator || 'Unknown') + ' (' + (r.source || 'Openverse') + ', ' + String(r.license || '').toUpperCase() + ')').slice(0, 80),
+        source: 'Openverse', title: r.title, tags: (r.tags || []).map((t) => t.name), photo: true }));
+    },
+  },
   wikimedia: {
     name: 'Wikimedia Commons', needsKey: false,
     async search(term, { limit = 12 } = {}) {
       const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=' + (limit * 2) +
-        '&gsrsearch=' + encodeURIComponent(term + ' filetype:bitmap') + '&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=500&iiextmetadatafilter=Artist';
+        '&gsrsearch=' + encodeURIComponent(term + ' filetype:bitmap') + '&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=500&iiextmetadatafilter=Artist|Categories|ImageDescription';
       const json = await fetchJson(url);
       const pages = Object.values(json?.query?.pages || {}).sort((a, b) => a.index - b.index);
-      return pages.map((p) => p.imageinfo?.[0]).filter((i) => i?.thumburl && IMG_RE.test(i.url))
-        .map((i) => ({ url: i.thumburl, thumb: i.thumburl, credit: (i.extmetadata?.Artist?.value || 'Wikimedia Commons').replace(/<[^>]+>/g, '').slice(0, 60), source: 'Wikimedia Commons' })).slice(0, limit);
+      return pages.filter((p) => p.imageinfo?.[0]?.thumburl && IMG_RE.test(p.imageinfo[0].url)).map((p) => { const i = p.imageinfo[0]; const m = i.extmetadata || {};
+        return { url: i.thumburl, thumb: i.thumburl, credit: stripTags(m.Artist?.value || 'Wikimedia Commons').trim().slice(0, 60), source: 'Wikimedia Commons',
+          title: p.title.replace(/^File:/, '') + ' ' + stripTags(m.ImageDescription?.value).slice(0, 80), categories: m.Categories?.value || '' }; });
     },
+    // The Wikipedia article's lead picture for the word (curated). Only for nouns, never for people or disambiguation pages.
     async main(term, firstPos = 'noun') {
-      if (firstPos !== 'noun' && term.includes(' ') === false) return null; // abstract/verb/adjective words: Wikipedia articles are usually unrelated, use photo search instead
+      if (firstPos !== 'noun' && term.includes(' ') === false) return null;
       try {
         const j = await fetchJson('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(term.replace(/ /g, '_')));
-        const personLike = /\b(born|died|\d{4}\s*[–-]\s*\d{4}|actor|actress|singer|writer|politician|footballer|poet|novelist|painter)\b/i.test((j.description || '') + ' ' + (j.extract || '').slice(0, 160));
-        if (j.type === 'standard' && !personLike && j.thumbnail?.source) return { url: j.thumbnail.source.replace(/\/\d+px-/, '/500px-'), credit: 'Wikipedia', source: 'Wikipedia' };
-      } catch { /* fall through to search */ }
-      return null;
+        const personLike = /\b(born|died|\d{4}\s*[–-]\s*\d{4}|actor|actress|singer|writer|politician|footballer|poet|novelist|painter|band|album|film|company|brand)\b/i.test((j.description || '') + ' ' + (j.extract || '').slice(0, 160));
+        if (j.type !== 'standard' || personLike || !j.thumbnail?.source) return null;
+        if (/\.svg|diagram|structure|molecul|formula|logo|map|chart|plate_|coat_of_arms|flag|icon|symbol|emblem|painting|drawing|sketch|engraving|illustration|portrait/i.test(decodeURIComponent(j.thumbnail.source))) return null; // want a real photo, not a diagram or artwork
+        const big = j.originalimage?.width >= 500;
+        const url = big ? j.thumbnail.source.replace(/\/\d+px-/, '/500px-') : (j.originalimage?.source || j.thumbnail.source);
+        return { url, thumb: j.thumbnail.source, credit: 'Wikipedia', source: 'Wikipedia', title: j.title, wiki: true };
+      } catch { return null; }
     },
   },
   proxy: {
@@ -33,7 +66,7 @@ const providers = {
       const { photoProxyUrl } = await getSettings();
       if (!photoProxyUrl) return [];
       const json = await fetchJson(photoProxyUrl.replace(/\/$/, '') + '/photos?q=' + encodeURIComponent(term) + '&limit=' + limit);
-      return (json.results || []).map((r) => ({ url: r.url, thumb: r.thumb || r.url, credit: r.credit || '', source: r.source || 'proxy' }));
+      return (json.results || []).map((r) => ({ url: r.url, thumb: r.thumb || r.url, credit: r.credit || '', source: r.source || 'proxy', title: r.title || term, tags: r.tags || [term] }));
     },
   },
 };
@@ -46,20 +79,23 @@ export function placeholderImage(term) {
 }
 export async function searchPhotos(term, opts = {}) {
   requireOnline('Finding new photos');
-  const results = []; let lastErr;
-  for (const id of SERVICE_CONFIG.photos.concat((await getSettings()).photoProxyUrl && !SERVICE_CONFIG.photos.includes('proxy') ? ['proxy'] : [])) {
-    try { results.push(...(await providers[id].search(term, opts))); } catch (e) { lastErr = e; }
-  }
-  if (!results.length && lastErr) throw new Error('The photo service is not responding. Please try again later.');
-  return results;
+  const ids = SERVICE_CONFIG.photos.concat((await getSettings()).photoProxyUrl && !SERVICE_CONFIG.photos.includes('proxy') ? ['proxy'] : []);
+  let lastErr; const settled = await Promise.all(ids.map((id) => providers[id].search(term, opts).catch((e) => { lastErr = e; return []; })));
+  const all = []; const seen = new Set();
+  for (const c of settled.flat()) { if (!c.url || seen.has(c.url)) continue; seen.add(c.url); c.score = scorePhoto(term, c); if (c.score > -100) all.push(c); }
+  if (!all.length && lastErr) throw new Error('The photo service is not responding. Please try again later.');
+  const good = all.filter((c) => c.score >= 30).sort((a, b) => b.score - a.score);
+  return (good.length ? good : all).slice(0, opts.limit || 12);
 }
 export async function findMainImage(term, firstPos = 'noun') {
   requireOnline('Finding a photo');
+  if (firstPos !== 'noun') return null; // automatic photos only for nouns (verbs/adjectives/phrases give unrelated pictures); the user can still pick from More Photos
   const wiki = await providers.wikimedia.main?.(term, firstPos);
-  if (wiki) return wiki;
-  const found = await searchPhotos(term, { limit: 1 }).catch(() => []);
+  if (wiki) return { url: wiki.url, credit: wiki.credit, source: wiki.source };
+  const found = (await searchPhotos(term, { limit: 6 }).catch(() => [])).filter((c) => c.score >= 30);
   return found[0] ? { url: found[0].url, credit: found[0].credit, source: found[0].source } : null;
 }
+export async function wikipediaPhoto(term) { return providers.wikimedia.main?.(term, 'noun'); }
 
 /* ---- local image store (offline) ---- */
 export async function saveImageLocally(term, remoteUrl, meta = {}) {
