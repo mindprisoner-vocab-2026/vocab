@@ -89,7 +89,7 @@ export async function lookupWord(rawTerm, { force = false } = {}) {
   if (!force) { const cached = await getWord(term); if (cached) {
     const fp = FUNCTION_POS[term]; const firstPos = String(cached.meanings?.[0]?.pos || '').toLowerCase();
     if (fp && firstPos && firstPos !== fp && !(fp === 'determiner' && firstPos === 'article') && isOnline()) return lookupWord(term, { force: true }); // stale sense order from before the function-word fix
-    return { entry: cached, fromCache: true, enrich: (cached.arabicPending || cached.arV !== 2) && isOnline() ? enrichEntry(cached) : Promise.resolve(cached) };
+    return { entry: cached, fromCache: true, enrich: (cached.arabicPending || cached.arV !== 2 || cached.exV !== 2) && isOnline() ? enrichEntry(cached) : Promise.resolve(cached) };
   } }
   const local = await builtInEntry(term);
   if (local) { const e = { ...local, term, type: local.type || classifyTerm(term), cachedAt: Date.now() }; await saveWord(e); return { entry: e, fromCache: false, enrich: Promise.resolve(e) }; }
@@ -113,7 +113,7 @@ export async function lookupWord(rawTerm, { force = false } = {}) {
 // A word or phrase no dictionary has (for example "dark vision"): keep it as a simple entry with the Arabic he searched for.
 export async function entryFromTranslation(term, arabic) {
   term = normalizeTerm(term); const cached = await getWord(term); if (cached) return { entry: cached, fromCache: true, enrich: Promise.resolve(cached) };
-  const entry = { term, type: classifyTerm(term), phonetic: '', audio: { us: '', uk: '' }, source: 'translation', arV: 2, cachedAt: Date.now(),
+  const entry = { term, type: classifyTerm(term), phonetic: '', audio: { us: '', uk: '' }, source: 'translation', arV: 2, exV: 2, cachedAt: Date.now(),
     meanings: [{ pos: term.includes(' ') ? 'phrase' : 'word', def_en: 'No dictionary entry was found. This is the translation.', short_ar: arabic, def_ar: '', examples: [], synonyms: [], common: true }] };
   await saveWord(entry); return { entry, fromCache: false, enrich: Promise.resolve(entry) };
 }
@@ -140,6 +140,7 @@ export async function fillArabic(entry, { onlyCommon = false } = {}) {
     if (multi && glosses[0] === '' && entry.meanings.length) glosses[0] = await translateToArabic(entry.term); // phrases: one whole-phrase translation for the first meaning
     if (glosses) { entry.meanings.forEach((m, i) => { m.short_ar = glosses[i] || ''; }); entry.translation_ar = glosses.find(Boolean) || ''; entry.arV = 2; }
   }
+  if (entry.exV !== 2) { entry.meanings.forEach((m) => { m.def_ar = ''; m.examples.forEach((ex) => { ex.ar = ''; }); }); entry.exV = 2; } // older sentence translations were not reliable: redo them once
   const targets = entry.meanings.filter((m) => (!onlyCommon || m.common));
   await Promise.all(targets.map(async (m) => {
     const tasks = [];
