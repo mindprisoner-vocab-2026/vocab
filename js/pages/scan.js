@@ -60,23 +60,38 @@ export async function render(host) {
     return '';
   }
   // Read mode (pasted text): tapping a word only pronounces it and shows its translation. Nothing is selected.
+  // A small popover right above the tapped word: Arabic, one short English meaning, listen and add.
+  const pop = h('div', { class: 'word-pop', role: 'status', hidden: true }); document.body.append(pop);
+  const hidePop = () => { pop.hidden = true; clear(pop); activeTok?.classList.remove('active'); activeTok = null; };
+  function placePop(tok) {
+    if (pop.hidden || !tok.isConnected) return; const r = tok.getBoundingClientRect(); const sx = window.scrollX, sy = window.scrollY;
+    pop.style.left = '0px'; pop.style.top = '0px'; const w = pop.offsetWidth, hgt = pop.offsetHeight; const vw = document.documentElement.clientWidth;
+    let left = r.left + r.width / 2 - w / 2; left = Math.max(6, Math.min(left, vw - w - 6));
+    const above = r.top > hgt + 70; pop.classList.toggle('below', !above);
+    pop.style.left = (left + sx) + 'px'; pop.style.top = ((above ? r.top - hgt - 8 : r.bottom + 8) + sy) + 'px';
+    pop.style.setProperty('--ax', Math.max(12, Math.min(w - 12, r.left + r.width / 2 - left)) + 'px');
+  }
+  document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest?.('.tok')) hidePop(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePop(); });
+  window.addEventListener('hashchange', () => { pop.remove(); }, { once: true });
+  const shortDef = (d) => { let t = String(d || '').trim(); const m = t.match(/^\([^)]*\)\s*(.+)$/); if (m && m[1].length > 8) t = m[1]; return t.length > 64 ? t.slice(0, 61).replace(/\s+\S*$/, '') + '…' : t; };
   async function readWord(tok) {
-    const w = tok.dataset.w; const sentence = sentenceFor(tok); let baseTerm = w; activeTok?.classList.remove('active'); activeTok = tok; tok.classList.add('active');
+    const w = tok.dataset.w; const sentence = sentenceFor(tok); let baseTerm = w; activeTok?.classList.remove('active'); activeTok = tok; tok.classList.add('active'); closeSheet();
     if (!speak(w, accentNow, {})) toast('Pronunciation is not available on this device.', 'info');
-    clear(sheet); sheet.hidden = false; const info = h('div', { class: 'sheet-info' }, spinner('Translating…'));
-    sheet.append(h('div', { class: 'row between' }, h('strong', { class: 'sheet-word' }, w), h('div', { class: 'row' }, h('button', { class: 'icon-btn', 'aria-label': 'Listen again to ' + w, onclick: () => speak(w, accentNow, {}) }, icon('volume')), h('button', { class: 'icon-btn', 'aria-label': 'Add ' + w + ' to a list', onclick: () => openAddToList([baseTerm], { onDone: async () => { if (sentence) { await addContext(baseTerm, sentence, w); toast('Saved with its sentence.', 'success'); } if (isOnline()) lookupWord(baseTerm).catch(() => {}); } }) }, icon('plus')), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => { closeSheet(); activeTok?.classList.remove('active'); } }, icon('x')))), info);
-    if (!isOnline()) { clear(info); info.append(h('span', { class: 'muted small' }, 'Translation needs an internet connection.')); return; }
+    const arEl = h('span', { class: 'wp-ar ar', dir: 'rtl', lang: 'ar' }, '…'); const enEl = h('div', { class: 'wp-en' });
+    const addBtnP = h('button', { class: 'wp-btn', type: 'button', 'aria-label': 'Add ' + w + ' to a list', onclick: () => openAddToList([baseTerm], { onDone: async () => { if (sentence) { await addContext(baseTerm, sentence, w); toast('Saved with its sentence.', 'success'); } if (isOnline()) lookupWord(baseTerm).catch(() => {}); } }) }, icon('plus'));
+    clear(pop); pop.hidden = false;
+    pop.append(h('div', { class: 'wp-row' }, h('strong', { class: 'wp-word' }, w), arEl, h('button', { class: 'wp-btn', type: 'button', 'aria-label': 'Listen again to ' + w, onclick: () => speak(w, accentNow, {}) }, icon('volume')), addBtnP), enEl);
+    placePop(tok);
+    if (!isOnline()) { arEl.textContent = ''; enEl.textContent = 'Translation needs internet.'; placePop(tok); return; }
     let r = null; for (const c of [...lemmaCandidates(w), w]) { try { r = await lookupWord(c); if (r) break; } catch { /* try next */ } }
-    if (activeTok !== tok) return; clear(info);
+    if (activeTok !== tok) return;
     const e = r && (r.entry || r); const ms = e?.meanings || []; if (e?.term) baseTerm = e.term;
-    if (!ms.length) { info.append(h('span', { class: 'muted' }, 'No translation found for this word.')); return; }
-    let wordAr = ''; if (!ms.some((m) => m.short_ar)) { try { wordAr = await translateToArabic(e.term || w); } catch { /* none */ } if (activeTok !== tok) return; }
-    if (wordAr) info.append(h('div', { class: 'short-ar ar', dir: 'rtl', lang: 'ar' }, wordAr));
-    if (sentence) info.append(h('div', { class: 'muted small ctx-line' }, h('span', { class: 'lbl' }, 'Sentence (saved with the word)'), sentence));
-    if (e.term && e.term !== w) info.append(h('div', { class: 'muted small' }, 'Base form: ' + e.term));
-    for (const m of ms.slice(0, 3)) {
-      info.append(h('div', { class: 'read-sense' }, h('span', { class: 'badge' }, m.pos || ''), m.short_ar ? h('span', { class: 'short-ar ar', dir: 'rtl', lang: 'ar' }, m.short_ar) : null, h('div', { class: 'muted small' }, m.def_en || '')));
-    }
+    if (!ms.length) { arEl.textContent = ''; enEl.textContent = 'No translation found.'; placePop(tok); return; }
+    let ar = ms.find((m) => m.short_ar)?.short_ar || ''; if (!ar) { try { ar = await translateToArabic(e.term || w); } catch { /* none */ } if (activeTok !== tok) return; }
+    arEl.textContent = /[\u0600-\u06FF]/.test(ar) ? ar : ''; const m0 = ms[0];
+    enEl.textContent = (m0.pos ? m0.pos + ' · ' : '') + shortDef(m0.def_en) + (e.term && e.term !== w ? `  (${e.term})` : '');
+    placePop(tok);
   }
   // Small action sheet for the last tapped word. It does not block more taps, so multi-select works as before.
   const sheet = h('div', { class: 'tok-sheet', hidden: true, role: 'region', 'aria-label': 'Word actions' });
