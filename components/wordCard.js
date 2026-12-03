@@ -5,7 +5,7 @@ import { fillArabic, saveEntry } from '../services/dictionaryService.js';
 import { findMainImage, searchPhotos, saveImageLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
 import { generateAiImage } from '../services/aiImageService.js';
 import { isOnline } from '../services/network.js';
-import { getSettings, saveSettings, getNote, saveNote, listsContaining, getState, setStatus, bus } from '../js/store.js';
+import { getSettings, saveSettings, getNote, saveNote, listsContaining, getState, setStatus, bus, fmtDue } from '../js/store.js';
 import { dbAll } from '../js/db.js';
 import { openAddToList } from './addToList.js';
 import { openModal } from './modal.js';
@@ -86,7 +86,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
   async function refreshStatus() {
     clear(statusHost); const inLists = await listsContaining(entry.term); if (!inLists.length) return;
     const st = await getState(entry.term); const learned = st?.status === 'learned';
-    statusHost.append(h('button', { class: 'btn pill status ' + (learned ? 'learned' : 'learning'), 'aria-label': 'Change status. Currently ' + (learned ? 'Learned' : 'Learning'),
+    statusHost.append(h('span', { class: 'badge due-badge', id: 'due-badge' }, fmtDue(st)), h('button', { class: 'btn pill status ' + (learned ? 'learned' : 'learning'), 'aria-label': 'Change status. Currently ' + (learned ? 'Learned' : 'Learning'),
       onclick: async () => { await setStatus(entry.term, learned ? 'learning' : 'learned'); } }, learned ? '🟢 Learned' : '🟡 Learning'));
   }
   const onBus = () => { if (root.isConnected) refreshStatus(); else bus.removeEventListener('change', onBus); };
