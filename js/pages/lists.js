@@ -56,7 +56,7 @@ export async function renderDetail(host, { arg }) {
           !w ? h('div', { class: 'muted small' }, 'Not downloaded yet. It will load when you are online.') : h('div', { class: 'muted small' }, w.meanings[0]?.def_en.slice(0, 80)), h('div', { class: 'muted small due-txt' }, fmtDue(st))),
         h('div', { class: 'row gap wrap' }, h('button', { class: 'icon-btn', 'aria-label': 'Listen to ' + t, onclick: () => speak(t, 'us', w?.audio || {}) }, icon('volume')),
           h('button', { class: 'btn pill status ' + (isLearned ? 'learned' : 'learning'), 'aria-label': `Status of ${t}: ${isLearned ? 'Learned' : 'Learning'}. Tap to change`, onclick: async () => { await setStatus(t, isLearned ? 'learning' : 'learned'); draw(); } }, isLearned ? [dot('learned'), 'Learned'] : [dot('learning'), 'Learning']),
-          h('button', { class: 'icon-btn', 'aria-label': 'Remove ' + t + ' from list', onclick: async () => { await removeTermFromList(cur.id, t); draw(); } }, icon('x')))));
+          h('button', { class: 'icon-btn', 'aria-label': 'Remove ' + t + ' from list', onclick: async () => { if (await confirmDialog('Remove word?', `Remove “${t}” from this list?`, 'Remove', true)) { await removeTermFromList(cur.id, t); draw(); } } }, icon('x')))));
     }
   }
   draw();
