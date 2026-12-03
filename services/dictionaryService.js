@@ -1,0 +1,133 @@
+// Dictionary lookup: provider CHAIN (primary -> fallbacks) + local cache (IndexedDB) + built-in phrase data.
+// Rendering never waits for translation/examples: lookupWord returns the entry as soon as a provider answers and
+// finishes Arabic/examples in `enrich` (a promise) so slow secondary services can never freeze a search.
+import { fetchJson } from './config.js';
+import { OfflineError, NotFoundError, isOnline } from './network.js';
+import { classifyTerm } from './phraseClassifier.js';
+import { fetchExamples } from './exampleService.js';
+import { translateToArabic } from './translationService.js';
+import { getWord, saveWord } from '../js/store.js';
+import { normalizeTerm } from '../js/utils.js';
+
+/* Provider contract: { name, lookup(term) -> {phonetic, audio:{us,uk}, meanings:[{pos,def_en,examples:[{en}],synonyms}]} | null }.
+   Throw on network failure (so the chain tries the next provider); return null when the word is simply not found.
+   Add your own with registerDictionaryProvider(id, provider, {primary:true}). */
+const providers = new Map();
+let chain = ['freeDictionary', 'wiktionary'];
+export function registerDictionaryProvider(id, provider, { primary = false } = {}) { providers.set(id, provider); chain = primary ? [id, ...chain.filter((c) => c !== id)] : [...chain.filter((c) => c !== id), id]; }
+
+const strip = (html) => String(html || '').replace(/<ol[\s\S]*?<\/ol>/g, ' ').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+
+providers.set('freeDictionary', {
+  name: 'dictionaryapi.dev',
+  async lookup(term) {
+    let data;
+    try { data = await fetchJson('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(term), { timeout: 6000 }); }
+    catch (e) { if (e.status === 404) return null; throw e; }
+    if (!Array.isArray(data)) return null;
+    const phonetics = data.flatMap((d) => d.phonetics || []);
+    const audioFor = (re) => phonetics.find((p) => p.audio && re.test(p.audio))?.audio || '';
+    const meanings = [];
+    for (const d of data) for (const m of d.meanings || []) for (const def of m.definitions || []) {
+      meanings.push({ pos: m.partOfSpeech, def_en: def.definition, synonyms: [...(def.synonyms || []), ...(m.synonyms || [])].slice(0, 4), examples: def.example ? [{ en: def.example }] : [] });
+    }
+    return { source: 'dictionaryapi.dev', phonetic: data.find((d) => d.phonetic)?.phonetic || phonetics.find((p) => p.text)?.text || '',
+      audio: { us: audioFor(/-us\.mp3/) || audioFor(/-au\.mp3/), uk: audioFor(/-uk\.mp3/) }, meanings };
+  },
+});
+// Fallback source: Wiktionary REST (free, keyless, CORS-enabled).
+providers.set('wiktionary', {
+  name: 'Wiktionary',
+  async lookup(term) {
+    let json;
+    try { json = await fetchJson('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(term.replace(/ /g, '_')), { timeout: 6000 }); }
+    catch (e) { if (e.status === 404) return null; throw e; }
+    const meanings = [];
+    for (const g of json.en || []) for (const d of g.definitions || []) {
+      const def = strip(d.definition); if (!def) continue;
+      const ex = (d.parsedExamples || []).map((x) => strip(x.example)).concat((d.examples || []).map(strip)).filter(Boolean).slice(0, 2);
+      meanings.push({ pos: String(g.partOfSpeech || 'word').toLowerCase(), def_en: def, synonyms: [], examples: ex.map((en) => ({ en })) });
+    }
+    return meanings.length ? { source: 'Wiktionary', phonetic: '', audio: { us: '', uk: '' }, meanings } : null;
+  },
+});
+
+// Datamuse lists a word's parts of speech with the most prevalent first (free, keyless). Only used to order meanings.
+const TAGS = { n: 'noun', v: 'verb', adj: 'adjective', adv: 'adverb' };
+async function partOfSpeechOrder(term) {
+  if (term.includes(' ')) return [];
+  try { const j = await fetchJson('https://api.datamuse.com/words?md=p&max=1&sp=' + encodeURIComponent(term), { timeout: 2000 }); return (j[0]?.tags || []).map((t) => TAGS[t]).filter(Boolean); }
+  catch { return []; }
+}
+
+// Rank by teaching value: the first sense of each part of speech (most prevalent POS first), then second senses...
+function buildEntry(term, raw, posOrder) {
+  const seen = {}; const posRank = (pos) => { const k = posOrder.indexOf(String(pos).toLowerCase()); return k < 0 ? 5 : k; };
+  const all = raw.meanings.map((m, i) => { seen[m.pos] = (seen[m.pos] || 0) + 1; return { m, i, n: seen[m.pos] }; });
+  const ranked = all.map(({ m, i, n }) => ({ m: { pos: m.pos, def_en: m.def_en, def_ar: '', short_ar: '', synonyms: m.synonyms || [], examples: (m.examples || []).map((e) => ({ en: e.en, ar: '' })) },
+    score: (n - 1) * 10 + posRank(m.pos) * 3 + i * 0.01 + (m.examples?.length ? 0 : 1) })).sort((a, b) => a.score - b.score).map((x) => x.m);
+  ranked.forEach((m, i) => { m.common = i < 4; });
+  for (const m of ranked.slice(0, 4)) if (!m.examples.length) { const donor = ranked.slice(4).find((o) => o.pos === m.pos && o.examples.length); if (donor) m.examples.push({ ...donor.examples[0] }); }
+  return { term, type: classifyTerm(term), phonetic: raw.phonetic || '', audio: raw.audio || { us: '', uk: '' }, meanings: ranked, source: raw.source, arabicPending: true };
+}
+
+let builtIn;
+async function builtInEntry(term) {
+  if (!builtIn) { try { builtIn = await (await fetch('./data/phrases.json')).json(); } catch { builtIn = {}; } }
+  return builtIn[term] || null;
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+/* Returns { entry, fromCache, enrich }. `enrich` resolves to the same entry once Arabic + extra examples are filled (and saved). */
+export async function lookupWord(rawTerm, { force = false } = {}) {
+  const term = normalizeTerm(rawTerm);
+  if (!term) throw new NotFoundError('Please type a word or phrase.');
+  if (!force) { const cached = await getWord(term); if (cached) return { entry: cached, fromCache: true, enrich: cached.arabicPending && isOnline() ? enrichEntry(cached) : Promise.resolve(cached) }; }
+  const local = await builtInEntry(term);
+  if (local) { const e = { ...local, term, type: local.type || classifyTerm(term), cachedAt: Date.now() }; await saveWord(e); return { entry: e, fromCache: false, enrich: Promise.resolve(e) }; }
+  if (!isOnline()) throw new OfflineError();
+  const posP = partOfSpeechOrder(term);
+  let raw = null, failures = 0, tried = 0;
+  for (const id of chain) {
+    const p = providers.get(id); if (!p) continue; tried++;
+    try { raw = await p.lookup(term); if (raw && raw.meanings.length) break; raw = null; }
+    catch (e) { failures++; console.warn('[dictionary]', p.name, 'failed:', e.message); }
+  }
+  if (!raw) {
+    if (failures === tried) throw new Error('Could not reach the dictionary services. Check your connection and try again.');
+    throw new NotFoundError('No results found.');
+  }
+  const entry = buildEntry(term, raw, await posP);
+  entry.cachedAt = Date.now(); await saveWord(entry);
+  return { entry, fromCache: false, enrich: enrichEntry(entry) };
+}
+
+async function enrichEntry(entry) {
+  try {
+    const lacking = entry.meanings.filter((m) => m.common && !m.examples.length);
+    const exP = lacking.length ? withTimeout(fetchExamples(entry.term), 5000).catch(() => []) : Promise.resolve([]);
+    const arP = withTimeout(fillArabic(entry, { onlyCommon: true }), 12000).catch(() => entry);
+    const exs = await exP;
+    const used = new Set();
+    for (const m of lacking) { const hit = exs.find((x) => !used.has(x) && x.pos === String(m.pos).toLowerCase()) || exs.find((x) => !used.has(x)); if (hit) { used.add(hit); m.examples.push({ en: hit.en, ar: '' }); } }
+    await arP; await fillArabic(entry, { onlyCommon: true }).catch(() => {});
+  } catch (e) { console.warn('[enrich]', e); }
+  await saveWord(entry); return entry;
+}
+
+// Adds Arabic (short meaning + explanation + example translations). Cached; safe to call repeatedly.
+export async function fillArabic(entry, { onlyCommon = false } = {}) {
+  if (!isOnline()) return entry;
+  const wordAr = entry.translation_ar || (entry.translation_ar = await translateToArabic(entry.term));
+  const targets = entry.meanings.filter((m) => (!onlyCommon || m.common));
+  await Promise.all(targets.map(async (m) => {
+    const tasks = [];
+    if (!m.def_ar) tasks.push(translateToArabic(m.def_en).then((v) => (m.def_ar = v)));
+    if (!m.short_ar) { const first = entry.meanings.indexOf(m) === 0; tasks.push(first || !m.synonyms?.length ? Promise.resolve(m.short_ar = wordAr) : translateToArabic(m.synonyms[0]).then((v) => (m.short_ar = v || wordAr))); }
+    for (const ex of m.examples) if (!ex.ar) tasks.push(translateToArabic(ex.en).then((v) => (ex.ar = v)));
+    await Promise.all(tasks);
+  }));
+  entry.arabicPending = entry.meanings.some((m) => m.common && (!m.def_ar || !m.short_ar));
+  return entry;
+}
+export async function saveEntry(entry) { await saveWord(entry); }
