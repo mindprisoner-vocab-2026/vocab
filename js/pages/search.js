@@ -1,3 +1,4 @@
+import { icon } from '../../components/icons.js';
 import { h, spinner, notice, clear } from '../dom.js';
 import { lookupWord } from '../../services/dictionaryService.js';
 import { OfflineError, NotFoundError } from '../../services/network.js';
@@ -15,7 +16,7 @@ export async function render(host, { arg }) {
   if (!terms.length) { host.append(notice('Type a word or phrase to start.')); return; }
   const grid = h('div', { class: 'cards-grid' + (terms.length === 1 ? ' single' : '') });
   const found = [];
-  host.append(terms.length > 1 ? h('div', { class: 'row gap wrap bar' }, h('span', { class: 'muted' }, `${terms.length} words`), h('button', { class: 'btn', onclick: () => found.length && openAddToList(found) }, '⭐ Add all to List')) : null, grid);
+  host.append(terms.length > 1 ? h('div', { class: 'row gap wrap bar' }, h('span', { class: 'muted' }, `${terms.length} words`), h('button', { class: 'btn', onclick: () => found.length && openAddToList(found) }, [icon('star'), 'Add all to List'])) : null, grid);
   const slots = terms.map(() => { const s = h('div', { class: 'card' }); grid.append(s); return s; });
 
   async function searchOne(t, i, pick = null) {
@@ -47,7 +48,7 @@ export async function render(host, { arg }) {
       const kind = e instanceof OfflineError ? 'warn' : (e instanceof NotFoundError ? 'info' : 'error');
       slot.append(h('h3', {}, isArabic(t) ? h('span', { class: 'ar', dir: 'rtl', lang: 'ar' }, t) : t), notice(e.message || 'Something went wrong while searching.', kind));
       if (e instanceof NotFoundError) slot.append(h('p', { class: 'muted small' }, 'Check the spelling, or try the base form of the word.'));
-      else slot.append(h('button', { class: 'btn primary', onclick: () => searchOne(t, i) }, '↻ Try again'));
+      else slot.append(h('button', { class: 'btn primary', onclick: () => searchOne(t, i) }, [icon('retry'), 'Try again']));
     }
   }
   await Promise.all(terms.map((t, i) => searchOne(t, i)));
