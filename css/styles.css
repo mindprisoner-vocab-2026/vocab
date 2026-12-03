@@ -234,3 +234,13 @@ main:focus,main:focus-visible{outline:none}
 .sent-bar{padding:8px 10px;gap:6px}.sent-bar .btn{min-height:40px;padding:6px 10px;font-size:.9rem}.sent-bar .btn.small{min-height:34px}
 .sent-bar .check-inline{font-size:.85rem}.sent-actions{display:flex;gap:6px}.sent-actions .btn{flex:1;white-space:nowrap}
 .toasts{z-index:95}
+
+/* known words in Document */
+.tok.known{text-decoration:underline dotted var(--primary);text-underline-offset:4px;text-decoration-thickness:2px}
+.tok.known-learned{text-decoration:underline solid var(--ok);text-decoration-thickness:2px}
+/* more menu, practice, onboarding */
+.more-menu{position:relative}.more-menu summary{list-style:none;cursor:pointer}.more-menu summary::-webkit-details-marker{display:none}
+.more-menu .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:40;min-width:170px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:.3rem;box-shadow:0 8px 24px rgba(0,0,0,.22);display:grid;gap:.15rem}
+.more-menu .menu button{display:flex;align-items:center;gap:.5rem;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:.55rem .6rem;color:var(--text);font:inherit;cursor:pointer}.more-menu .menu button:hover{background:var(--bg)}.more-menu .menu .danger{color:var(--bad)}
+.practice-sum{font-size:1.05rem;margin:0 0 .6rem}
+.quick-start ol{margin:.4rem 0 .6rem 1.1rem;padding:0;display:grid;gap:.3rem}
