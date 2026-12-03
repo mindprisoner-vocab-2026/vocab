@@ -1,3 +1,4 @@
+import { icon } from '../../components/icons.js';
 import { h, clear, notice, spinner } from '../dom.js';
 import { getLists, termsOfLists, getAllStates, getSettings, saveSettings, dueQueue, dueCounts } from '../store.js';
 import { buildQuestions, pickReviewTerms, REVIEW_KINDS } from '../quizEngine.js';
@@ -27,7 +28,7 @@ export async function startReview(host, { count, minutes, source, listIds, onExi
 
 export async function render(host, { params }) {
   const lists = await getLists(); const settings = await getSettings(); const area = h('div', {});
-  host.append(h('h1', {}, '🔄 Review'), area);
+  host.append(h('h1', {}, [icon('refresh'), 'Review']), area);
   if (params.auto) {
     const sc = settings.reviewSchedules.find((s) => s.id === params.auto);
     if (sc) return startReview(area, { count: sc.count, minutes: sc.minutes, source: 'due', listIds: sc.listIds.length ? sc.listIds : null });
@@ -59,9 +60,9 @@ export async function render(host, { params }) {
 async function scheduleCard(lists, settings) {
   const box = h('div', { class: 'card' });
   const draw = async () => {
-    const s = await getSettings(); clear(box); box.append(h('h2', {}, '⏰ Daily Review'), h('p', { class: 'muted small' }, 'You will see “🔔 It’s time for your vocabulary review!” inside the app at the chosen time (the app must be open).'));
+    const s = await getSettings(); clear(box); box.append(h('h2', {}, [icon('clock'), 'Daily Review']), h('p', { class: 'muted small' }, 'You will see “It’s time for your vocabulary review!” inside the app at the chosen time (the app must be open).'));
     if (!s.reviewSchedules.length) box.append(h('p', { class: 'muted' }, 'No daily reviews scheduled.'));
-    for (const sc of s.reviewSchedules) box.append(h('div', { class: 'row between wrap schedule-row' }, h('span', {}, `🔔 ${sc.time} · ${sc.count} words · ${sc.minutes} min · ${sc.listIds.length ? sc.listIds.map((id) => lists.find((l) => l.id === id)?.name || '?').join(', ') : 'all lists'}`),
+    for (const sc of s.reviewSchedules) box.append(h('div', { class: 'row between wrap schedule-row' }, h('span', {}, `${sc.time} · ${sc.count} words · ${sc.minutes} min · ${sc.listIds.length ? sc.listIds.map((id) => lists.find((l) => l.id === id)?.name || '?').join(', ') : 'all lists'}`),
       h('button', { class: 'btn danger-outline', onclick: async () => { await saveSettings({ reviewSchedules: s.reviewSchedules.filter((x) => x.id !== sc.id) }); draw(); } }, 'Delete')));
     const time = h('input', { class: 'input', type: 'time', value: '20:00', 'aria-label': 'Review time' });
     const cnt = h('input', { class: 'input', type: 'number', min: 1, max: 200, value: 10, 'aria-label': 'Words per session' });
@@ -71,7 +72,7 @@ async function scheduleCard(lists, settings) {
       h('div', { class: 'row gap wrap' }, h('button', { class: 'btn primary', onclick: async () => {
         const sc = { id: uid(), time: time.value || '20:00', count: Math.max(1, +cnt.value || 10), minutes: Math.max(1, +mins.value || 10), listIds: [...checks.querySelectorAll('input:checked')].map((i) => i.value), lastFired: '' };
         await saveSettings({ reviewSchedules: [...s.reviewSchedules, sc] }); draw();
-      } }, 'Add schedule'), 'Notification' in window ? h('button', { class: 'btn', onclick: async () => { const r = await Notification.requestPermission(); await saveSettings({ notifications: r === 'granted' }); draw(); } }, s.notifications ? '✅ System notifications on' : '🔔 Allow system notifications') : null));
+      } }, 'Add schedule'), 'Notification' in window ? h('button', { class: 'btn', onclick: async () => { const r = await Notification.requestPermission(); await saveSettings({ notifications: r === 'granted' }); draw(); } }, s.notifications ? [icon('check'), 'System notifications on'] : [icon('bell'), 'Allow system notifications']) : null));
   };
   await draw(); return box;
 }
