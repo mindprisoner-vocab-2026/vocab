@@ -1,3 +1,4 @@
+import { setAccent } from '../services/speechService.js';
 // Domain logic on top of IndexedDB: lists, learning states, notes, settings, activity, stats, backup.
 import { dbGet, dbAll, dbPut, dbDelete, dbClear, storeNames } from './db.js';
 import { uid, todayKey, normalizeTerm } from './utils.js';
@@ -12,12 +13,12 @@ export const DEFAULT_SETTINGS = {
 };
 let settingsCache = null;
 export async function getSettings() {
-  if (!settingsCache) { const row = await dbGet('kv', 'settings'); settingsCache = { ...DEFAULT_SETTINGS, ...(row?.value || {}) }; }
+  if (!settingsCache) { const row = await dbGet('kv', 'settings'); settingsCache = { ...DEFAULT_SETTINGS, ...(row?.value || {}) }; setAccent(settingsCache.accent); }
   return settingsCache;
 }
 export async function saveSettings(patch) {
   const s = { ...(await getSettings()), ...patch };
-  settingsCache = s; await dbPut('kv', { key: 'settings', value: s }); notifyChange(); return s;
+  settingsCache = s; if (patch.accent) setAccent(patch.accent); await dbPut('kv', { key: 'settings', value: s }); notifyChange(); return s;
 }
 export const kvGet = async (key) => (await dbGet('kv', key))?.value;
 export const kvSet = (key, value) => dbPut('kv', { key, value });
