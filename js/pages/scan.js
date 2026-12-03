@@ -22,13 +22,15 @@ export async function render(host) {
   const chips = h('div', { class: 'sel-chips', 'aria-label': 'Selected words' });
   const drawChips = () => { clear(chips); const acc = accentNow; for (const w of selected) chips.append(h('span', { class: 'sel-chip' }, h('span', {}, w), h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Listen to ' + w, onclick: () => { if (!speak(w, acc, {})) toast('Pronunciation is not available on this device.', 'info'); } }, icon('volume')), h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Remove ' + w, onclick: () => { const t = textHost.querySelector(`.tok[data-w="${CSS.escape(w)}"]`); if (t) toggle(t, false); else { selected.delete(w); update(); } } }, icon('x')))); };
   let accentNow = 'us'; getSettings().then((st) => { accentNow = st.accent || 'us'; });
-  const hint = h('p', { class: 'muted small', hidden: true }, 'Tap a word to hear and translate it. Press and hold to select several words, then add them to a list. Underlined words are already in your lists.');
+  const hint = h('p', { class: 'muted small', hidden: true }, 'Tap a word to hear and translate it. Press and hold to select words, then add them to a list. Underlined words are already in your lists.');
   const pickCount = h('strong', {}, '0');
   const clearSel = () => { selected.clear(); textHost.querySelectorAll('.tok.sel').forEach((t) => { t.classList.remove('sel'); t.setAttribute('aria-pressed', 'false'); }); update(); };
+  async function copyText(t) { try { await navigator.clipboard.writeText(t); } catch { const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = t; document.body.append(ta); ta.select(); try { document.execCommand('copy'); } catch { /* ignore */ } ta.remove(); } toast('Copied.', 'success', 1500); }
   const pickBar = h('div', { class: 'pick-bar', hidden: true, role: 'region', 'aria-label': 'Selected words' },
     h('span', { class: 'pick-count' }, pickCount, ' selected'),
     h('button', { class: 'btn', type: 'button', onclick: async () => { for (const w of [...selected]) { if (!selected.size) break; speak(w, accentNow, {}); await new Promise((r) => setTimeout(r, 1800)); } } }, [icon('volume'), 'Listen']),
     h('button', { class: 'btn primary', type: 'button', onclick: () => { const terms = [...selected]; if (!terms.length) return; openAddToList(terms, { onDone: () => { clearSel(); markKnown(); if (isOnline()) { toast('Downloading word details in the background…'); terms.reduce((pr, t) => pr.then(() => lookupWord(t).catch(() => {})), Promise.resolve()); } else toast('You are offline: details will download when you reconnect.', 'info'); } }); } }, [icon('star'), 'Add to list']),
+    h('button', { class: 'btn', type: 'button', onclick: () => copyText([...selected].join(', ')) }, 'Copy'),
     h('button', { class: 'btn', type: 'button', 'aria-label': 'Clear selection', onclick: () => clearSel() }, [icon('x'), 'Clear']));
   const update = () => { counter.textContent = selected.size; pickCount.textContent = selected.size; pickBar.hidden = !(readMode && selected.size); addBtn.disabled = !selected.size; drawChips(); };
   const addBtn = h('button', { class: 'btn primary', disabled: true, onclick: async () => {
@@ -41,11 +43,11 @@ export async function render(host) {
     // Long press a word to start selecting; then a normal tap adds or removes other words.
     let lpTimer = null, lpFired = false, lpX = 0, lpY = 0;
     textHost.addEventListener('pointerdown', (e) => { const t = e.target.closest('.tok'); if (!t || !readMode) return; lpFired = false; lpX = e.clientX; lpY = e.clientY; clearTimeout(lpTimer);
-      lpTimer = setTimeout(() => { lpFired = true; hidePop(); toggle(t, true); closeSheet(); try { navigator.vibrate?.(25); } catch { /* ignore */ } toast('Selected. Tap other words to add them.', 'info', 1800); }, 450); });
+      lpTimer = setTimeout(() => { lpFired = true; hidePop(); const on = !selected.has(t.dataset.w); toggle(t, on); closeSheet(); try { navigator.vibrate?.(25); } catch { /* ignore */ } toast(on ? 'Selected. Press and hold other words to add more.' : 'Removed from the selection.', 'info', 1800); }, 450); });
     textHost.addEventListener('pointermove', (e) => { if (lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) { clearTimeout(lpTimer); lpTimer = null; } });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) textHost.addEventListener(ev, () => { clearTimeout(lpTimer); lpTimer = null; });
     textHost.addEventListener('contextmenu', (e) => { if (readMode && e.target.closest('.tok')) e.preventDefault(); });
-    textHost.addEventListener('click', (e) => { const t = e.target.closest('.tok'); if (t && readMode && lpFired) { lpFired = false; return; } if (t && readMode && selected.size) { hidePop(); toggle(t); return; } if (t && readMode) { readWord(t); return; } if (t && dragMode === null) { toggle(t); openSheet(t.dataset.w, toggle, t); } });
+    textHost.addEventListener('click', (e) => { const t = e.target.closest('.tok'); if (t && readMode && lpFired) { lpFired = false; return; } if (t && readMode) { readWord(t); return; } if (t && dragMode === null) { toggle(t); openSheet(t.dataset.w, toggle, t); } });
     textHost.addEventListener('pointerdown', (e) => { const t = e.target.closest('.tok'); if (t && !readMode && e.pointerType === 'mouse') { dragMode = !selected.has(t.dataset.w); dragTok = t; dragMoved = false; toggle(t, dragMode); e.preventDefault(); } });
     textHost.addEventListener('pointerover', (e) => { const t = e.target.closest('.tok'); if (t && dragMode !== null) { if (t !== dragTok) dragMoved = true; toggle(t, dragMode); } });
     window.addEventListener('pointerup', () => { if (dragTok && !dragMoved && textHost.isConnected) openSheet(dragTok.dataset.w, toggle, dragTok); dragTok = null; setTimeout(() => (dragMode = null), 0); });
@@ -144,7 +146,8 @@ export async function render(host) {
   let view = 'words', lastText = '', sentMode = false, player = null; const sentSel = new Set(); let sentences = [];
   const modeBar = h('div', { class: 'row gap bar mode-bar', hidden: true, role: 'group', 'aria-label': 'Tap mode' },
     h('button', { type: 'button', class: 'btn pill', id: 'mode-words', 'aria-pressed': 'true', onclick: () => setView('words') }, 'Words'),
-    h('button', { type: 'button', class: 'btn pill', id: 'mode-sent', 'aria-pressed': 'false', onclick: () => setView('sentences') }, 'Sentences'));
+    h('button', { type: 'button', class: 'btn pill', id: 'mode-sent', 'aria-pressed': 'false', onclick: () => setView('sentences') }, 'Sentences'),
+    h('button', { type: 'button', class: 'btn pill', id: 'copy-all', onclick: () => copyText(lastText) }, 'Copy text'));
   const sentCount = h('strong', {}, '0'); const sentOut = h('div', { class: 'sent-out' });
   let autoRead = true; kvGet('sentAutoRead').then((v) => { if (v === false) { autoRead = false; autoChk.checked = false; } });
   const autoChk = h('input', { type: 'checkbox', checked: true, onchange: (e) => { autoRead = e.target.checked; kvSet('sentAutoRead', autoRead); } });
@@ -155,6 +158,7 @@ export async function render(host) {
     h('div', { class: 'sent-actions' },
       listenBtn,
       h('button', { class: 'btn', onclick: () => translateSent() }, [icon('refresh'), 'Translate']),
+      h('button', { class: 'btn', onclick: () => copyText([...sentSel].sort((a, b) => a - b).map((i) => sentences[i]).join(' ')) }, 'Copy'),
       h('button', { class: 'btn primary', onclick: () => { const ts = [...sentSel].sort((a, b) => a - b).map((i) => sentences[i]); if (ts.length) openAddToList(ts); } }, [icon('plus'), 'Add to list'])));
   function load(text) { lastText = text; kvSet('docDraft', { text, at: Date.now() }); modeBar.hidden = false; if (view === 'sentences') showSentences(text); else showWords(text); }
   function setView(v) { view = v; stopPlayer(); modeBar.querySelector('#mode-words').setAttribute('aria-pressed', v === 'words'); modeBar.querySelector('#mode-sent').setAttribute('aria-pressed', v === 'sentences'); if (lastText) load(lastText); }
@@ -162,7 +166,7 @@ export async function render(host) {
   const splitSentences = (text) => { const out = []; for (const para of text.split(/\r?\n+/)) { const t = para.replace(/\s+/g, ' ').trim(); if (!t) continue; const m = t.match(/[^.!?؟…]+(?:[.!?؟…]+["'”’)\]]*|$)/g) || [t]; for (const x of m) { const y = x.trim(); if (/\p{L}/u.test(y)) out.push(y); } } return out; };
   function showSentences(text) {
     sentMode = true; readMode = false; activeTok = null; selected.clear(); update(); closeSheet(); hidePop(); hint.hidden = true; clear(status); clear(textHost); clear(sentOut); sentSel.clear();
-    textHost.classList.remove('read-mode'); textHost.classList.add('sent-mode'); textHost.setAttribute('aria-label', 'Your text. Tap sentences to select them.');
+    textHost.classList.remove('read-mode'); textHost.classList.add('sent-mode'); textHost.setAttribute('aria-label', 'Your text. Tap a sentence to hear it. Press and hold to select.');
     sentences = splitSentences(text); tools.hidden = true;
     if (!sentences.length) { status.append(notice('No sentences found in that text.')); sentBar.hidden = true; return; }
     const p = h('div', { class: 'sent-list' });
@@ -170,8 +174,33 @@ export async function render(host) {
     textHost.append(p); drawSent();
   }
   function showWords(text) { sentMode = false; textHost.classList.remove('sent-mode'); sentBar.hidden = true; clear(sentOut); stopPlayer(); showText(text, { read: true }); }
-  function drawSent() { sentCount.textContent = sentSel.size; sentBar.hidden = !sentMode || !sentences.length; textHost.querySelectorAll('.sent').forEach((b) => { const on = sentSel.has(+b.dataset.i); b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); if (!sentSel.size) clear(sentOut); }
-  textHost.addEventListener('click', (e) => { const b = e.target.closest('.sent'); if (!b || !sentMode) return; const i = +b.dataset.i; const adding = !sentSel.has(i); adding ? sentSel.add(i) : sentSel.delete(i); drawSent(); if (adding && autoRead) { stopPlayer(); setPlaying(false); player = speakSequence([sentences[i]], accentNow, (k) => textHost.querySelectorAll('.sent').forEach((x) => x.classList.toggle('speaking', k >= 0 && +x.dataset.i === i))); } else if (!adding) { stopPlayer(); setPlaying(false); } });
+  function drawSent() { sentCount.textContent = sentSel.size; sentBar.hidden = !sentMode || !sentSel.size; textHost.querySelectorAll('.sent').forEach((b) => { const on = sentSel.has(+b.dataset.i); b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); if (!sentSel.size) clear(sentOut); }
+  // Sentences behave like words: tap = hear it + small popover with the Arabic and an add button; long press = start selecting, then taps add or remove.
+  let activeSent = null, slpTimer = null, slpFired = false, slpX = 0, slpY = 0;
+  async function readSentence(btn) {
+    const i = +btn.dataset.i; const text = sentences[i]; activeSent = btn; activeTok?.classList.remove('active'); activeTok = null; stopPlayer(); setPlaying(false);
+    textHost.querySelectorAll('.sent.speaking').forEach((x) => x.classList.remove('speaking'));
+    player = speakSequence([text], accentNow, (k) => textHost.querySelectorAll('.sent').forEach((x) => x.classList.toggle('speaking', k >= 0 && +x.dataset.i === i)));
+    if (!player.supported) toast('Pronunciation is not available on this device.', 'info');
+    const arEl = h('div', { class: 'wp-en ar', dir: 'rtl', lang: 'ar' }, '…');
+    clear(pop); pop.hidden = false;
+    pop.append(h('div', { class: 'wp-row' }, h('strong', { class: 'wp-word' }, 'Sentence'), h('span', { style: 'flex:1' }),
+      h('button', { class: 'wp-btn', type: 'button', 'aria-label': 'Listen again', onclick: () => { stopPlayer(); player = speakSequence([text], accentNow, () => {}); } }, icon('volume')),
+      h('button', { class: 'wp-btn', type: 'button', 'aria-label': 'Add sentence to a list', onclick: () => openAddToList([text]) }, icon('plus'))), arEl);
+    placePop(btn);
+    if (!isOnline()) { arEl.textContent = 'Translation needs internet.'; arEl.removeAttribute('dir'); placePop(btn); return; }
+    let ar = ''; try { ar = await translateToArabic(text); } catch { /* none */ }
+    if (activeSent !== btn) return;
+    if (ar) arEl.textContent = ar; else { arEl.textContent = 'No translation found.'; arEl.removeAttribute('dir'); } placePop(btn);
+  }
+  textHost.addEventListener('pointerdown', (e) => { const b = e.target.closest('.sent'); if (!b || !sentMode) return; slpFired = false; slpX = e.clientX; slpY = e.clientY; clearTimeout(slpTimer);
+    slpTimer = setTimeout(() => { slpFired = true; hidePop(); stopPlayer(); setPlaying(false); const i = +b.dataset.i; const on = !sentSel.has(i); on ? sentSel.add(i) : sentSel.delete(i); drawSent(); try { navigator.vibrate?.(25); } catch { /* ignore */ } toast(on ? 'Selected. Press and hold other sentences to add more.' : 'Removed from the selection.', 'info', 1800); }, 450); });
+  textHost.addEventListener('pointermove', (e) => { if (slpTimer && Math.hypot(e.clientX - slpX, e.clientY - slpY) > 10) { clearTimeout(slpTimer); slpTimer = null; } });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) textHost.addEventListener(ev, () => { clearTimeout(slpTimer); slpTimer = null; });
+  textHost.addEventListener('contextmenu', (e) => { if (sentMode && e.target.closest('.sent')) e.preventDefault(); });
+  textHost.addEventListener('click', (e) => { const b = e.target.closest('.sent'); if (!b || !sentMode) return; if (slpFired) { slpFired = false; return; }
+    const i = +b.dataset.i;
+    readSentence(b); });
   const picked = () => [...sentSel].sort((a, b) => a - b);
   function listenSent() { const idx = picked(); if (!idx.length) return; stopPlayer(); player = speakSequence(idx.map((i) => sentences[i]), accentNow, (k) => { setPlaying(k >= 0); textHost.querySelectorAll('.sent').forEach((b) => b.classList.toggle('speaking', k >= 0 && +b.dataset.i === idx[k])); }); setPlaying(true); if (!player.supported) toast('Pronunciation is not available on this device.', 'info'); }
   async function translateSent() {
@@ -204,4 +233,4 @@ export async function render(host) {
   paste.addEventListener('paste', () => setTimeout(() => { if (paste.value.trim()) load(paste.value); }, 50));
   let draftTimer; paste.addEventListener('input', () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => kvSet('docDraft', { text: paste.value, at: Date.now() }), 500); });
   kvGet('docDraft').then((d) => { if (d?.text && !lastText && !paste.value) { paste.value = d.text; load(d.text); toast('Your last text is back.', 'info', 1800); } });
-      }
+}
