@@ -7,10 +7,13 @@ import { toast } from '../../components/toast.js';
 import { parseTerms } from '../utils.js';
 import { speak } from '../../services/speechService.js';
 import { isOnline } from '../../services/network.js';
+import { listenMode } from '../../components/practice.js';
+import { buildAnkiDeck } from '../../services/features.js';
+import { downloadText, todayKey } from '../utils.js';
 
 export async function render(host) {
   const list = h('div', { class: 'cards-grid' });
-  host.append(h('div', { class: 'row between wrap' }, h('h1', {}, [icon('star'), 'My Lists']), h('button', { class: 'btn primary', onclick: async () => {
+  host.append(h('div', { class: 'row between wrap' }, h('h1', {}, [icon('star'), 'My Lists']), h('button', { class: 'btn', onclick: () => exportAnki(null) }, [icon('download'), 'Anki export']), h('button', { class: 'btn primary', onclick: async () => {
     const name = await promptDialog('Create New List', 'List name'); if (!name) return; await createList(name); draw();
   } }, '＋ Create New List')), list);
   async function draw() {
@@ -29,9 +32,9 @@ export async function render(host) {
 export async function renderDetail(host, { arg }) {
   const lists = await getLists(); const l = lists.find((x) => x.id === arg);
   if (!l) { host.append(notice('List not found.', 'error'), h('a', { class: 'btn', href: '#/lists' }, 'Back to My Lists')); return; }
-  const body = h('div', {}); const head = h('div', {});
+  const body = h('div', {}); const head = h('div', {}); const listenHost = h('div', {});
   const input = h('input', { class: 'input', placeholder: 'Add words (comma separated)', 'aria-label': 'Add words to this list' });
-  host.append(h('a', { href: '#/lists', class: 'muted' }, '‹ My Lists'), head,
+  host.append(h('a', { href: '#/lists', class: 'muted' }, '‹ My Lists'), head, listenHost,
     h('form', { class: 'row gap bar', onsubmit: async (e) => {
       e.preventDefault(); const terms = parseTerms(input.value); if (!terms.length) return; input.value = '';
       await addTermsToList(l.id, terms); toast(`Added ${terms.length} word(s).`, 'success'); draw();
@@ -41,7 +44,9 @@ export async function renderDetail(host, { arg }) {
     const cur = (await getLists()).find((x) => x.id === l.id); if (!cur) return; clear(body); clear(head);
     const states = await Promise.all(cur.terms.map(getState)); const dueN = states.filter((x) => isDueState(x)).length, newN = states.filter((x) => isNewState(x)).length; const learned = states.filter((s) => s?.status === 'learned').length;
     head.append(h('h1', {}, cur.name), h('p', { class: 'muted' }, `${cur.terms.length} words · ${cur.terms.length - learned} Learning · ${learned} Learned`), h('p', { class: 'due-line' + (dueN ? ' has-due' : '') }, `${dueN} due today · ${newN} new`),
-      h('div', { class: 'row gap wrap' }, h('a', { class: 'btn primary', href: '#/quiz?list=' + cur.id }, [icon('quiz'), 'Quiz']), h('a', { class: 'btn', href: '#/review?list=' + cur.id }, [icon('refresh'), 'Review']),
+      h('div', { class: 'row gap wrap' }, h('a', { class: 'btn primary', href: '#/quiz?list=' + cur.id }, [icon('quiz'), 'Quiz']),
+        h('button', { class: 'btn', onclick: () => { if (!cur.terms.length) return toast('This list is empty.', 'error'); listenHost.replaceChildren(listenMode(cur.terms, (t) => getWord(t), 'us')); } }, [icon('volume'), 'Listen mode']),
+        h('button', { class: 'btn', onclick: () => exportAnki([cur.id]) }, [icon('download'), 'Anki']), h('a', { class: 'btn', href: '#/review?list=' + cur.id }, [icon('refresh'), 'Review']),
         h('button', { class: 'btn', onclick: async () => { const n = await promptDialog('Rename list', 'List name', cur.name); if (n) { await renameList(cur.id, n); draw(); } } }, [icon('edit'), 'Rename'])));
     if (!cur.terms.length) body.append(h('div', { class: 'card empty' }, 'This list is empty. Add words above or from a search result.'));
     for (const [i, t] of cur.terms.entries()) {
@@ -55,4 +60,13 @@ export async function renderDetail(host, { arg }) {
     }
   }
   draw();
+}
+
+export async function exportAnki(ids) {
+  try {
+    const { text, count, skipped } = await buildAnkiDeck(ids);
+    if (!count) { toast(skipped ? 'Nothing to export: all words are Learned.' : 'No words to export yet.', 'info'); return; }
+    downloadText(`anki-words-${todayKey()}.txt`, text, 'text/plain');
+    toast(`Anki file downloaded: ${count} word${count === 1 ? '' : 's'}` + (skipped ? ` (${skipped} learned skipped).` : '.'), 'success', 5000);
+  } catch (e) { toast('Could not create the Anki file: ' + (e.message || e), 'error'); }
 }
