@@ -6,15 +6,16 @@ import { fillArabic, saveEntry } from '../services/dictionaryService.js';
 import { findMainImage, searchPhotos, meaningHint, saveImageLocally, saveBlobLocally, getMainImageUrl, getSavedImageBlobUrl, placeholderImage } from '../services/imageService.js';
 import { generateAiImage, buildAiPrompt, aiSeed } from '../services/aiImageService.js';
 import { isOnline } from '../services/network.js';
-import { getSettings, saveSettings, getNote, saveNote, listsContaining, getState, setStatus, bus, fmtDue } from '../js/store.js';
+import { getSettings, saveSettings, getNote, saveNote, getContexts, removeContext, listsContaining, getState, setStatus, bus, fmtDue } from '../js/store.js';
 import { dbAll } from '../js/db.js';
 import { openAddToList } from './addToList.js';
 import { openModal } from './modal.js';
 import { toast } from './toast.js';
+import { practiceBlock } from './practice.js';
 
 export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
   const root = h('article', { class: 'card word-card', 'aria-label': 'Word card: ' + entry.term });
-  let showAll = false; let accent = 'us'; let imgUrl = null; let translated = false;
+  let showAll = false; let accent = 'us'; let imgUrl = null; let translated = false; let practiceEl = null;
   getSettings().then((s) => { accent = s.accent; draw(); });
 
   async function ensureImage() {
@@ -84,7 +85,7 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
         if (showAll && isOnline() && rest.some((m) => !m.def_ar)) { await fillArabic(entry); await saveEntry(entry); draw(); }
       } }, showAll ? 'Hide extra meanings' : `Show all dictionary meanings (${rest.length} more)`) : null,
       h('div', { class: 'actions-row' }, actionsBlock()),
-      noteBlock());
+      contextBlock(), (practiceEl ||= practiceBlock(entry, accent)), noteBlock());
   }
 
   const statusHost = h('span', { class: 'row gap' });
@@ -101,6 +102,19 @@ export function renderWordCard(entry, { compact = false, enrich = null } = {}) {
     refreshStatus();
     return [h('button', { class: 'btn primary', onclick: () => openAddToList([entry.term]) }, [icon('star'), 'Add to List']),
       h('a', { class: 'btn', href: '#/quiz?term=' + encodeURIComponent(entry.term) }, [icon('quiz'), 'Quiz this word']), statusHost];
+  }
+  function contextBlock() {
+    const host = h('section', { class: 'card ctx-card', hidden: true, 'aria-label': 'From your texts' });
+    async function draw() {
+      const list = await getContexts(entry.term); clear(host); host.hidden = !list.length; if (!list.length) return;
+      host.append(h('div', { class: 'lbl' }, 'From your texts'));
+      for (const c of list) {
+        const i = c.s.toLowerCase().indexOf(String(c.w).toLowerCase()); const line = i < 0 ? [c.s] : [c.s.slice(0, i), h('mark', {}, c.s.slice(i, i + c.w.length)), c.s.slice(i + c.w.length)];
+        host.append(h('div', { class: 'example' }, h('button', { class: 'icon-btn', 'aria-label': 'Listen to sentence', onclick: () => speak(c.s, accent, {}) }, icon('volume')), h('div', { class: 'ex-en grow' }, line),
+          h('button', { class: 'icon-btn', 'aria-label': 'Remove this sentence', onclick: async () => { await removeContext(entry.term, c.s); draw(); } }, icon('x'))));
+      }
+    }
+    draw(); return host;
   }
   function noteBlock() {
     const ta = h('textarea', { class: 'input', rows: 3, placeholder: 'Write a personal note (optional)…', 'aria-label': 'My Notes for ' + entry.term });
