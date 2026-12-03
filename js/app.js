@@ -36,7 +36,7 @@ async function route() {
     if (token === renderToken) { window.scrollTo(0, 0); document.title = 'Vocabulary · ' + (name || 'Home'); host.focus({ preventScroll: true }); }
   } catch (e) { console.error(e); if (token === renderToken) { clear(host); host.append(notice('Something went wrong loading this page. ' + (e.message || ''), 'error')); } }
 }
-export async function applyTheme() { const { theme } = await getSettings(); document.documentElement.dataset.theme = theme === 'auto' ? '' : theme; }
+export async function applyTheme() { const { theme } = await getSettings(); document.documentElement.dataset.theme = theme === 'auto' ? '' : theme; const { palette } = await getSettings(); document.documentElement.dataset.palette = palette && palette !== 'blue' ? palette : ''; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() || '#2f5bd8'; }
 
 function mountNetworkIndicator() {
   const el = document.getElementById('net-status'); const banner = document.getElementById('offline-banner');
